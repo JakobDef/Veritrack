@@ -15,6 +15,8 @@ import {
   canRemoveMember,
   canTrackTime,
   canWrite,
+  canCreateCompanionEntry,
+  canActOnSessionEntry,
   isAdmin,
   isViewer,
 } from "@/lib/permissions";
@@ -113,6 +115,30 @@ describe("time entries", () => {
     expect(canEditTimeEntry(ownPaid, plain)).toBe(false);
     expect(canEditTimeEntry(ownPaid, admin)).toBe(false);
     expect(canEditTimeEntry(foreignPaid, admin)).toBe(false);
+  });
+
+  it("lets a writer take another writer along, not a viewer", () => {
+    expect(canCreateCompanionEntry(admin, plain)).toBe(true);
+    expect(canCreateCompanionEntry(plain, admin)).toBe(true);
+    expect(canCreateCompanionEntry(viewer, plain)).toBe(false);
+    expect(canCreateCompanionEntry(plain, viewer)).toBe(false);
+    expect(canCreateCompanionEntry(plain, plain)).toBe(false);
+  });
+
+  it("lets a session mate close a running copy, not a finished one", () => {
+    const running = {
+      userId: "admin",
+      payoutId: null,
+      endTime: null,
+      sessionId: "sess-1",
+      participantIds: ["member", "admin"],
+    };
+    expect(canActOnSessionEntry(running, plain)).toBe(true);
+    expect(canActOnSessionEntry(running, admin)).toBe(true);
+    expect(canActOnSessionEntry(running, viewer)).toBe(false);
+    expect(canActOnSessionEntry({ ...running, endTime: new Date() }, plain)).toBe(false);
+    expect(canActOnSessionEntry({ ...running, sessionId: null }, plain)).toBe(false);
+    expect(canActOnSessionEntry({ ...running, participantIds: ["admin"] }, plain)).toBe(false);
   });
 });
 

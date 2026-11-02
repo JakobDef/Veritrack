@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { ProjectPicker } from "./ProjectPicker";
+import { CompanionPicker } from "./CompanionPicker";
 import { useAuth } from "@/providers/AuthProvider";
 import { useBand } from "@/providers/BandProvider";
 import { useProjects } from "@/hooks/useProjects";
@@ -13,6 +14,7 @@ import { useLastProject } from "@/hooks/useLastProject";
 import { useRunningTimer } from "@/hooks/useRunningTimer";
 import { cancelTimer, startTimer, stopTimer } from "@/lib/data/timeEntries";
 import { timeEntryProjectName } from "@/lib/projectLabel";
+import { sessionMateLabel } from "@/lib/sessionLabel";
 import { formatClock, formatDuration, formatTimeOfDay } from "@/lib/time";
 import { roleColorVar } from "@/lib/roleColors";
 import { cn } from "@/lib/cn";
@@ -26,7 +28,7 @@ import { cn } from "@/lib/cn";
  */
 export function TimerHero() {
   const { user } = useAuth();
-  const { activeBandId, can } = useBand();
+  const { activeBandId, can, members } = useBand();
   const { projects, byId, loading: projectsLoading } = useProjects(activeBandId);
   const { lastProjectId, remember } = useLastProject(activeBandId);
   const { entry, elapsed, loading: timerLoading } = useRunningTimer(activeBandId, user?.uid ?? null);
@@ -35,6 +37,7 @@ export function TimerHero() {
   /** `undefined` = picker untouched; `null` = user picked "Kein Projekt". */
   const [chosenProjectId, setChosenProjectId] = useState<string | null | undefined>(undefined);
   const [description, setDescription] = useState("");
+  const [companionIds, setCompanionIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   const trackable = useMemo(() => projects.filter((p) => p.status !== "done"), [projects]);
@@ -66,12 +69,24 @@ export function TimerHero() {
     if (!user || !activeBandId || !canStart) return;
     setBusy(true);
     try {
-      await startTimer(activeBandId, user.uid, {
+      const result = await startTimer(activeBandId, user.uid, {
         projectId: selectedProjectId,
         description,
+        companionUserIds: companionIds,
       });
       remember(selectedProjectId);
       setDescription("");
+      setCompanionIds([]);
+      if (result.skippedUserIds.length > 0) {
+        const names = result.skippedUserIds
+          .map((id) => members.find((member) => member.id === id)?.displayName ?? "jemand")
+          .join(", ");
+        const verb =
+          result.skippedUserIds.length === 1
+            ? "trackt schon und wurde"
+            : "tracken schon und wurden";
+        toast(`${names} ${verb} nicht mitgenommen.`, "info");
+      }
     } catch (err) {
       toastError(err, "Der Timer konnte nicht gestartet werden.");
     } finally {
@@ -83,7 +98,7 @@ export function TimerHero() {
     if (!activeBandId || !entry) return;
     setBusy(true);
     try {
-      await stopTimer(activeBandId, entry.id, entry.startTime);
+      await stopTimer(activeBandId, entry);
       toast(`Gestoppt: ${formatDuration(Math.round(elapsed / 60000))} erfasst.`, "success");
     } catch (err) {
       toastError(err, "Der Timer konnte nicht gestoppt werden.");
@@ -96,7 +111,7 @@ export function TimerHero() {
     if (!activeBandId || !entry) return;
     setBusy(true);
     try {
-      await cancelTimer(activeBandId, entry.id);
+      await cancelTimer(activeBandId, entry);
       toast("Eintrag verworfen.", "info");
     } catch (err) {
       toastError(err, "Der Eintrag konnte nicht verworfen werden.");
@@ -121,6 +136,8 @@ export function TimerHero() {
   }
 
   const running = entry !== null;
+  const mates =
+    user && entry ? sessionMateLabel(entry.participantIds, members, user.uid) : null;
 
   return (
     <section
@@ -174,6 +191,7 @@ export function TimerHero() {
               <p className="text-muted truncate text-sm">
                 {timeEntryProjectName(entry.projectId, runningProject)}
                 {entry.description ? ` · ${entry.description}` : ""}
+                {mates ? <span className="text-faint"> · {mates}</span> : null}
               </p>
             </div>
 
@@ -234,6 +252,15 @@ export function TimerHero() {
               Start
             </Button>
           </div>
+
+          {user ? (
+            <CompanionPicker
+              members={members}
+              selfId={user.uid}
+              value={companionIds}
+              onChange={setCompanionIds}
+            />
+          ) : null}
         </div>
       )}
     </section>

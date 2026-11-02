@@ -180,6 +180,10 @@ export const timeEntryConverter: FirestoreDataConverter<TimeEntry> = {
       duration: typeof d.duration === "number" ? d.duration : null,
       createdAt: toDate(d.createdAt),
       payoutId: strOrNull(d.payoutId),
+      sessionId: strOrNull(d.sessionId),
+      participantIds: Array.isArray(d.participantIds)
+        ? d.participantIds.filter((v): v is string => typeof v === "string")
+        : [],
     };
   },
 };

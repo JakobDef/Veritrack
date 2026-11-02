@@ -4,7 +4,9 @@ rules_version = '2';
 //
 // Principles:
 //   - Band data is readable only by that band's active members.
-//   - Time entries are writable only by the user they belong to, or by an admin.
+//   - Time entries are writable by the owner or an admin. A session mate may
+//     close or discard another participant's still-running copy, and a writer
+//     may create a running copy for another writer in the same session.
 //   - Band settings, projects and member management are admin-only.
 //   - `permissionRole` (admin | member | viewer) is the ONLY thing that grants
 //     rights. `role` is the functional role ("Gitarre") and is deliberately
@@ -61,6 +63,60 @@ service cloud.firestore {
         && exists(bandRef(bandId))
         && get(bandRef(bandId)).data.createdBy == request.auth.uid
         && get(bandRef(bandId)).data.get('seeded', false) == false;
+    }
+
+    function targetMemberRef(bandId, uid) {
+      return /databases/$(database)/documents/bands/$(bandId)/members/$(uid);
+    }
+
+    function targetCanWrite(bandId, uid) {
+      return exists(targetMemberRef(bandId, uid))
+        && get(targetMemberRef(bandId, uid)).data.status == 'active'
+        && get(targetMemberRef(bandId, uid)).data.permissionRole in ['admin', 'member'];
+    }
+
+    function sessionFieldsPinned() {
+      return request.resource.data.get('sessionId', null) == resource.data.get('sessionId', null)
+        && request.resource.data.get('participantIds', []) == resource.data.get('participantIds', []);
+    }
+
+    function isLiveCompanionStart() {
+      return request.resource.data.endTime == null
+        && request.resource.data.get('duration', null) == null
+        && request.resource.data.startTime is timestamp
+        && request.resource.data.startTime <= request.time + duration.value(60, 's')
+        && request.resource.data.startTime >= request.time - duration.value(2, 'm');
+    }
+
+    function isCompanionCreate(bandId) {
+      return request.resource.data.userId is string
+        && request.resource.data.userId != request.auth.uid
+        && targetCanWrite(bandId, request.resource.data.userId)
+        && request.resource.data.sessionId is string
+        && request.resource.data.sessionId.size() > 0
+        && request.resource.data.participantIds is list
+        && request.resource.data.participantIds.size() >= 2
+        && request.resource.data.participantIds.hasAll([request.auth.uid, request.resource.data.userId])
+        && isLiveCompanionStart();
+    }
+
+    function isSessionMateClosing() {
+      return resource.data.endTime == null
+        && resource.data.get('sessionId', null) is string
+        && resource.data.sessionId.size() > 0
+        && resource.data.participantIds is list
+        && request.auth.uid in resource.data.participantIds
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['endTime', 'duration'])
+        && request.resource.data.endTime is timestamp
+        && request.resource.data.duration is int;
+    }
+
+    function isSessionMateDiscard() {
+      return resource.data.endTime == null
+        && resource.data.get('sessionId', null) is string
+        && resource.data.sessionId.size() > 0
+        && resource.data.participantIds is list
+        && request.auth.uid in resource.data.participantIds;
     }
 
     // Proof that the joiner knows a currently valid invite code for this band.
@@ -195,21 +251,30 @@ service cloud.firestore {
         allow read: if isMember(bandId);
 
         allow create: if canWrite(bandId)
-          && request.resource.data.userId == request.auth.uid
-          && request.resource.data.get('payoutId', null) == null;
+          && request.resource.data.get('payoutId', null) == null
+          && (
+            request.resource.data.userId == request.auth.uid
+            || isCompanionCreate(bandId)
+          );
 
         // Paid entries are frozen. Unpaid entries stay owner-or-admin, except an
         // admin may stamp `payoutId` alone on a completed entry. Do not
         // `exists()` the payout doc: batches evaluate against pre-batch state,
         // so a create-payout-plus-stamp batch would always deny.
+        //
+        // A session mate may close a still-running copy (endTime + duration
+        // only). Session identity is pinned so nobody can join a session after
+        // the fact and then stop someone else's timer.
         allow update: if request.resource.data.userId == resource.data.userId
           && resource.data.get('payoutId', null) == null
+          && sessionFieldsPinned()
           && (
             (
               request.resource.data.get('payoutId', null) == null
               && (
                 isAdmin(bandId)
                 || (canWrite(bandId) && resource.data.userId == request.auth.uid)
+                || (canWrite(bandId) && isSessionMateClosing())
               )
             )
             || (
@@ -226,6 +291,7 @@ service cloud.firestore {
           && (
             isAdmin(bandId)
             || (canWrite(bandId) && resource.data.userId == request.auth.uid)
+            || (canWrite(bandId) && isSessionMateDiscard())
           );
       }
 

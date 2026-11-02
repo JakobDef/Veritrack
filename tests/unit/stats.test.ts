@@ -22,6 +22,8 @@ function entry(partial: Partial<TimeEntry> & { userId: string; projectId: string
     duration: 120,
     createdAt: new Date(),
     payoutId: null,
+    sessionId: null,
+    participantIds: [],
     ...partial,
   };
 }

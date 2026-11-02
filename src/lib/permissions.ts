@@ -65,6 +65,26 @@ export function canTrackTime(member: Member): boolean {
   return canWrite(member);
 }
 
+/** Host creating a live copy for someone else. Both must be writers. */
+export function canCreateCompanionEntry(target: Member, actor: Member): boolean {
+  return canWrite(actor) && canWrite(target) && !!actor && !!target && actor.id !== target.id;
+}
+
+/**
+ * A session mate may close or discard another participant's still-running copy.
+ * Mirrors `isSessionMateClosing` / `isSessionMateDiscard`.
+ */
+export function canActOnSessionEntry(
+  entry: Pick<TimeEntry, "endTime" | "payoutId" | "sessionId" | "participantIds">,
+  member: Member,
+): boolean {
+  if (entry.payoutId != null) return false;
+  if (entry.endTime != null) return false;
+  if (!entry.sessionId) return false;
+  if (!canWrite(member) || !member) return false;
+  return entry.participantIds.includes(member.id);
+}
+
 /** Own unpaid entries always; an admin may correct anyone's unpaid entry. Paid is frozen. */
 export function canEditTimeEntry(
   entry: Pick<TimeEntry, "userId" | "payoutId">,

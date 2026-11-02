@@ -109,6 +109,13 @@ export type TimeEntry = {
   createdAt: Date;
   /** `null` / missing = unpaid. Once set, the entry is frozen. */
   payoutId: string | null;
+  /**
+   * Shared live session. `null` for a solo timer. After stop the copies are
+   * independent; this is only a live-coupling key.
+   */
+  sessionId: string | null;
+  /** Everyone in a shared session, including the host. Empty for solo. */
+  participantIds: string[];
 };
 
 /** Snapshot of one person's hours at the rate that applied when they were paid. */

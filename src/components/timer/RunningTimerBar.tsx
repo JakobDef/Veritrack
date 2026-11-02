@@ -11,6 +11,7 @@ import { useProjects } from "@/hooks/useProjects";
 import { useRunningTimer } from "@/hooks/useRunningTimer";
 import { stopTimer } from "@/lib/data/timeEntries";
 import { timeEntryProjectName } from "@/lib/projectLabel";
+import { sessionMateLabel } from "@/lib/sessionLabel";
 import { formatClock, formatDuration } from "@/lib/time";
 import { roleColorVar } from "@/lib/roleColors";
 
@@ -21,7 +22,7 @@ import { roleColorVar } from "@/lib/roleColors";
  */
 export function RunningTimerBar() {
   const { user } = useAuth();
-  const { activeBandId } = useBand();
+  const { activeBandId, members } = useBand();
   const { byId } = useProjects(activeBandId);
   const { entry, elapsed } = useRunningTimer(activeBandId, user?.uid ?? null);
   const { toast, toastError } = useToast();
@@ -32,12 +33,13 @@ export function RunningTimerBar() {
 
   const project = entry.projectId ? byId.get(entry.projectId) : undefined;
   const accent = project ? roleColorVar(project.color) : "var(--vt-accent)";
+  const mates = user ? sessionMateLabel(entry.participantIds, members, user.uid) : null;
 
   async function onStop() {
     if (!activeBandId || !entry) return;
     setBusy(true);
     try {
-      await stopTimer(activeBandId, entry.id, entry.startTime);
+      await stopTimer(activeBandId, entry);
       toast(`Gestoppt: ${formatDuration(Math.round(elapsed / 60000))} erfasst.`, "success");
     } catch (err) {
       toastError(err, "Der Timer konnte nicht gestoppt werden.");
@@ -61,6 +63,7 @@ export function RunningTimerBar() {
       <span className="text-muted min-w-0 flex-1 truncate text-sm">
         {timeEntryProjectName(entry.projectId, project)}
         {entry.description ? <span className="text-faint"> · {entry.description}</span> : null}
+        {mates ? <span className="text-faint"> · {mates}</span> : null}
       </span>
       <Button size="sm" variant="secondary" onClick={() => void onStop()} loading={busy}>
         <Square className="size-3 fill-current" aria-hidden />

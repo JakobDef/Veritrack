@@ -3,39 +3,64 @@
 import {
   addDoc,
   deleteDoc,
+  doc,
   getDocs,
   query,
   serverTimestamp,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
+import { db } from "@/lib/firebase/client";
 import { timeEntriesCol, timeEntryDoc } from "@/lib/firebase/paths";
 import { entryDescriptionError, entryRangeError, toMinutes } from "@/lib/time";
 
 export class TimeEntryError extends Error {}
 
+export type StartTimerInput = {
+  projectId: string | null;
+  taskId?: string | null;
+  description: string;
+  /** Other people to give a live copy. Self is ignored; anyone already tracking is skipped. Viewers are rejected by rules. */
+  companionUserIds?: string[];
+};
+
+export type StartTimerResult = {
+  id: string;
+  skippedUserIds: string[];
+};
+
 /**
  * Starts a timer. Project is optional (`null` = unassigned); description is
- * required (trimmed non-empty).
+ * required (trimmed non-empty). Optional companions each get their own running
+ * copy in the same session. Anyone already tracking is skipped, not stopped.
  *
- * Any timer already running for this user is stopped first. That is what makes
- * "switch to another project" a single click, and it is also the single-running-
- * timer guard: the rules cannot express "this user has no other open entry"
- * without a denormalized field plus a non-atomic second write, so the invariant
- * is enforced here instead. Worst case (two devices starting at the same
- * instant) is two open entries, which the history screen lets the user fix.
+ * Any timer already running for this user is stopped first, and if that timer
+ * was a session the other copies stop too. That is what makes "switch to
+ * another project" a single click, and it is also the single-running-timer
+ * guard: the rules cannot express "this user has no other open entry" without
+ * a denormalized field plus a non-atomic second write, so the invariant is
+ * enforced here instead. Worst case (two devices starting at the same instant)
+ * is two open entries, which the history screen lets the user fix.
  */
 export async function startTimer(
   bandId: string,
   userId: string,
-  input: { projectId: string | null; taskId?: string | null; description: string },
-): Promise<string> {
+  input: StartTimerInput,
+): Promise<StartTimerResult> {
   const description = requireDescription(input.description);
 
   await stopAllRunningTimers(bandId, userId);
 
-  const ref = await addDoc(timeEntriesCol(bandId).withConverter(null), {
-    userId,
+  const wanted = [...new Set((input.companionUserIds ?? []).filter((id) => id && id !== userId))];
+  const busyIds = wanted.length > 0 ? await runningUserIds(bandId) : new Set<string>();
+  const skippedUserIds = wanted.filter((id) => busyIds.has(id));
+  const taken = wanted.filter((id) => !busyIds.has(id));
+
+  const sessionId = taken.length > 0 ? crypto.randomUUID() : null;
+  const participantIds = sessionId ? [userId, ...taken] : [];
+
+  const payload = {
     projectId: input.projectId,
     taskId: input.taskId ?? null,
     description,
@@ -46,40 +71,107 @@ export async function startTimer(
     duration: null,
     createdAt: serverTimestamp(),
     payoutId: null,
-  });
-  return ref.id;
+    sessionId,
+    participantIds,
+  };
+
+  const col = timeEntriesCol(bandId).withConverter(null);
+  const hostRef = doc(col);
+  const batch = writeBatch(db);
+  batch.set(hostRef, { ...payload, userId });
+  for (const companionId of taken) {
+    batch.set(doc(col), { ...payload, userId: companionId });
+  }
+  await batch.commit();
+
+  return { id: hostRef.id, skippedUserIds };
 }
 
-/** Closes one running entry and writes its duration in whole minutes. */
+/** Closes this running entry and, if it is a session, every other open copy. */
 export async function stopTimer(
   bandId: string,
-  entryId: string,
-  startTime: Date,
+  entry: { id: string; startTime: Date; sessionId: string | null },
 ): Promise<void> {
   const endTime = new Date();
-  await updateDoc(timeEntryDoc(bandId, entryId).withConverter(null), {
-    endTime,
-    duration: toMinutes(startTime, endTime),
-  });
+  if (!entry.sessionId) {
+    await updateDoc(timeEntryDoc(bandId, entry.id).withConverter(null), {
+      endTime,
+      duration: toMinutes(entry.startTime, endTime),
+    });
+    return;
+  }
+
+  const snap = await sessionOpenDocs(bandId, entry.sessionId);
+  if (snap.empty) {
+    await updateDoc(timeEntryDoc(bandId, entry.id).withConverter(null), {
+      endTime,
+      duration: toMinutes(entry.startTime, endTime),
+    });
+    return;
+  }
+
+  const batch = writeBatch(db);
+  for (const docSnap of snap.docs) {
+    batch.update(docSnap.ref.withConverter(null), {
+      endTime,
+      duration: toMinutes(docSnap.data().startTime, endTime),
+    });
+  }
+  await batch.commit();
 }
 
-/** Discards a running entry entirely, for a timer started by accident. */
-export async function cancelTimer(bandId: string, entryId: string): Promise<void> {
-  await deleteDoc(timeEntryDoc(bandId, entryId));
+/** Discards this running entry and any still-open session copies. */
+export async function cancelTimer(
+  bandId: string,
+  entry: { id: string; sessionId: string | null },
+): Promise<void> {
+  if (!entry.sessionId) {
+    await deleteDoc(timeEntryDoc(bandId, entry.id));
+    return;
+  }
+  const snap = await sessionOpenDocs(bandId, entry.sessionId);
+  if (snap.empty) {
+    await deleteDoc(timeEntryDoc(bandId, entry.id));
+    return;
+  }
+  const batch = writeBatch(db);
+  for (const docSnap of snap.docs) {
+    batch.delete(docSnap.ref);
+  }
+  await batch.commit();
 }
 
 async function stopAllRunningTimers(bandId: string, userId: string): Promise<void> {
   const snap = await getDocs(
     query(timeEntriesCol(bandId), where("userId", "==", userId), where("endTime", "==", null)),
   );
+  const seenSessions = new Set<string>();
   await Promise.all(
-    snap.docs.map((doc) => {
+    snap.docs.map((docSnap) => {
+      const data = docSnap.data();
+      const sessionId = typeof data.sessionId === "string" && data.sessionId ? data.sessionId : null;
+      if (sessionId) {
+        if (seenSessions.has(sessionId)) return Promise.resolve();
+        seenSessions.add(sessionId);
+        return stopTimer(bandId, { id: docSnap.id, startTime: data.startTime, sessionId });
+      }
       const endTime = new Date();
-      return updateDoc(doc.ref.withConverter(null), {
+      return updateDoc(docSnap.ref.withConverter(null), {
         endTime,
-        duration: toMinutes(doc.data().startTime, endTime),
+        duration: toMinutes(data.startTime, endTime),
       });
     }),
+  );
+}
+
+async function runningUserIds(bandId: string): Promise<Set<string>> {
+  const snap = await getDocs(query(timeEntriesCol(bandId), where("endTime", "==", null)));
+  return new Set(snap.docs.map((docSnap) => docSnap.data().userId).filter(Boolean));
+}
+
+function sessionOpenDocs(bandId: string, sessionId: string) {
+  return getDocs(
+    query(timeEntriesCol(bandId), where("sessionId", "==", sessionId), where("endTime", "==", null)),
   );
 }
 
@@ -109,6 +201,8 @@ export async function createManualEntry(
     duration: toMinutes(input.startTime, input.endTime),
     createdAt: serverTimestamp(),
     payoutId: null,
+    sessionId: null,
+    participantIds: [],
   });
   return ref.id;
 }

@@ -248,3 +248,46 @@ describe("payouts are admin-only and immutable", () => {
     );
   });
 });
+
+describe("a session mate cannot keep writing after the copy is closed", () => {
+  it("denies a second duration write once endTime is set", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "bands", BAND_ID, "timeEntries", "session-closed"), {
+        userId: ADMIN,
+        projectId: PROJECT_ID_1,
+        taskId: null,
+        description: "Gemeinsam",
+        startTime: new Date("2026-08-01T18:00:00Z"),
+        endTime: new Date("2026-08-01T18:12:00Z"),
+        duration: 12,
+        createdAt: new Date(),
+        payoutId: null,
+        sessionId: "sess-1",
+        participantIds: [MEMBER, ADMIN],
+      });
+    });
+    await assertFails(
+      updateDoc(entryRef(as(env, MEMBER), "session-closed"), { duration: 999 }),
+    );
+  });
+
+  it("denies creating a backdated completed copy for someone else via a session", async () => {
+    const start = new Date("2026-01-01T10:00:00Z");
+    const end = new Date("2026-01-01T20:00:00Z");
+    await assertFails(
+      setDoc(entryRef(as(env, MEMBER), "session-backdate"), {
+        userId: ADMIN,
+        projectId: PROJECT_ID_1,
+        taskId: null,
+        description: "Gemeinsam",
+        startTime: start,
+        endTime: end,
+        duration: 600,
+        createdAt: new Date(),
+        payoutId: null,
+        sessionId: "sess-1",
+        participantIds: [MEMBER, ADMIN],
+      }),
+    );
+  });
+});

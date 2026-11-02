@@ -55,6 +55,20 @@ const payoutPayload = (createdBy: string) => ({
   createdBy,
 });
 
+const companionPayload = (userId: string, hostId: string) => ({
+  userId,
+  projectId: PROJECT_ID_1,
+  taskId: null,
+  description: "Gemeinsam",
+  startTime: new Date(),
+  endTime: null,
+  duration: null,
+  createdAt: new Date(),
+  payoutId: null,
+  sessionId: "sess-1",
+  participantIds: [hostId, userId],
+});
+
 describe("band reads", () => {
   it("denies an anonymous visitor", async () => {
     await assertFails(getDoc(bandRef(asAnonymous(env))));
@@ -237,6 +251,74 @@ describe("time entries", () => {
         createdAt: new Date(),
       }),
     );
+  });
+
+  it("allows a writer to create a running session copy for another writer", async () => {
+    await assertSucceeds(
+      setDoc(entryRef(as(env, MEMBER), "session-admin"), companionPayload(ADMIN, MEMBER)),
+    );
+  });
+
+  it("denies a session copy for a viewer", async () => {
+    await assertFails(
+      setDoc(entryRef(as(env, MEMBER), "session-viewer"), companionPayload(VIEWER, MEMBER)),
+    );
+  });
+
+  it("denies a session copy that does not include the creator", async () => {
+    await assertFails(
+      setDoc(entryRef(as(env, MEMBER), "session-no-host"), {
+        ...companionPayload(ADMIN, MEMBER),
+        participantIds: [ADMIN, "someone-else"],
+      }),
+    );
+  });
+
+  it("denies a completed session copy created for someone else", async () => {
+    await assertFails(
+      setDoc(entryRef(as(env, MEMBER), "session-done"), {
+        ...companionPayload(ADMIN, MEMBER),
+        endTime: new Date(),
+        duration: 10,
+      }),
+    );
+  });
+
+  it("allows a session mate to close the other copy", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "bands", BAND_ID, "timeEntries", "session-running"), {
+        ...companionPayload(ADMIN, MEMBER),
+        startTime: new Date("2026-08-01T18:00:00Z"),
+      });
+    });
+    await assertSucceeds(
+      updateDoc(entryRef(as(env, MEMBER), "session-running"), {
+        endTime: new Date(),
+        duration: 12,
+      }),
+    );
+  });
+
+  it("denies a session mate changing the other copy's description", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "bands", BAND_ID, "timeEntries", "session-running"), {
+        ...companionPayload(ADMIN, MEMBER),
+        startTime: new Date("2026-08-01T18:00:00Z"),
+      });
+    });
+    await assertFails(
+      updateDoc(entryRef(as(env, MEMBER), "session-running"), { description: "Fremd" }),
+    );
+  });
+
+  it("allows a session mate to discard the other running copy", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "bands", BAND_ID, "timeEntries", "session-running"), {
+        ...companionPayload(ADMIN, MEMBER),
+        startTime: new Date("2026-08-01T18:00:00Z"),
+      });
+    });
+    await assertSucceeds(deleteDoc(entryRef(as(env, MEMBER), "session-running")));
   });
 
   it("denies a viewer tracking time at all", async () => {
