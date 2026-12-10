@@ -235,6 +235,7 @@ export function ManualEntryForm({
       <form id="manual-entry-form" className="flex flex-col gap-4" onSubmit={onSubmit}>
         <Field label="Projekt">
           <ProjectPicker
+            inline
             projects={projects}
             value={draft.projectId}
             onChange={(projectId) => setDraft((d) => ({ ...d, projectId }))}

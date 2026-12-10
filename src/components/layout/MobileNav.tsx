@@ -9,6 +9,7 @@ import { isActivePath } from "./Sidebar";
 import { Dialog } from "@/components/ui/Dialog";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { BandSwitcher } from "./BandSwitcher";
+import { InstallHelp } from "./InstallHelp";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/providers/AuthProvider";
 import { useBand } from "@/providers/BandProvider";
@@ -31,7 +32,7 @@ export function MobileNav() {
 
   return (
     <>
-      <nav className="border-border bg-surface/95 fixed inset-x-0 bottom-0 z-40 flex border-t pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav className="border-border bg-surface/95 fixed inset-x-0 bottom-0 z-40 flex border-t pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur md:hidden">
         {primary.map(({ href, label, icon: Icon }) => {
           const active = isActivePath(pathname, href);
           return (
@@ -40,7 +41,7 @@ export function MobileNav() {
               href={href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium transition-colors",
+                "flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition-colors",
                 active ? "text-accent" : "text-faint",
               )}
             >
@@ -52,35 +53,30 @@ export function MobileNav() {
         <button
           type="button"
           onClick={() => setSheetOpen(true)}
-          className="text-faint flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium"
+          className="text-faint flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium"
         >
           <MoreHorizontal className="size-5" aria-hidden />
           Mehr
         </button>
       </nav>
 
-      <Dialog
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        title="Mehr"
-        size="sm"
-        overflow="visible"
-      >
+      <Dialog open={sheetOpen} onClose={() => setSheetOpen(false)} title="Mehr" size="sm">
         <div className="flex flex-col gap-4">
-          <BandSwitcher menuPlacement="down" />
+          <BandSwitcher menuPlacement="inline" />
           <div className="flex flex-col gap-0.5">
             {rest.map(({ href, label, icon: Icon }) => (
               <Link
                 key={href}
                 href={href}
                 onClick={() => setSheetOpen(false)}
-                className="text-text hover:bg-surface-2 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors"
+                className="text-text hover:bg-surface-2 flex min-h-11 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors"
               >
                 <Icon className="size-4" aria-hidden />
                 {label}
               </Link>
             ))}
           </div>
+          <InstallHelp />
           <div className="border-border flex items-center justify-between border-t pt-3">
             <ThemeToggle />
             <Button variant="ghost" size="sm" onClick={() => void signOut()}>

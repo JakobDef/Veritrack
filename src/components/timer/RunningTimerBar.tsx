@@ -65,7 +65,13 @@ export function RunningTimerBar() {
         {entry.description ? <span className="text-faint"> · {entry.description}</span> : null}
         {mates ? <span className="text-faint"> · {mates}</span> : null}
       </span>
-      <Button size="sm" variant="secondary" onClick={() => void onStop()} loading={busy}>
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => void onStop()}
+        loading={busy}
+        className="min-h-11 shrink-0 md:min-h-0"
+      >
         <Square className="size-3 fill-current" aria-hidden />
         Stopp
       </Button>

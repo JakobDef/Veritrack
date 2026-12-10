@@ -29,7 +29,7 @@ function BandOption({
     <button
       type="button"
       onClick={onSelect}
-      className="hover:bg-surface-2 flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors"
+      className="hover:bg-surface-2 flex min-h-11 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors md:min-h-0"
     >
       <span className="flex-1 truncate">{band.name}</span>
       {active ? <Check className="text-accent size-3.5 shrink-0" aria-hidden /> : null}
@@ -43,11 +43,10 @@ export function BandSwitcher({
 }: {
   collapsed?: boolean;
   /**
-   * Sidebar sits at the bottom of the column, so the menu opens up. The mobile
-   * "Mehr" sheet puts the switcher under the heading, so it must open down or
-   * the list is clipped behind the title.
+   * The sidebar menu opens up. In the mobile dialog, render the list in the
+   * scrollable flow so all bands stay reachable on short screens.
    */
-  menuPlacement?: "up" | "down";
+  menuPlacement?: "up" | "inline";
 }) {
   const { band, bandIds, activeBandId, setActiveBandId } = useBand();
   const [open, setOpen] = useState(false);
@@ -77,7 +76,7 @@ export function BandSwitcher({
         aria-haspopup="menu"
         aria-expanded={open}
         className={cn(
-          "border-border hover:bg-surface-2 hover:border-border-strong flex w-full items-center gap-2 rounded-md border px-2.5 py-2 text-left transition-colors",
+          "border-border hover:bg-surface-2 hover:border-border-strong flex min-h-11 w-full items-center gap-2 rounded-md border px-2.5 py-2 text-left transition-colors md:min-h-0",
           collapsed && "justify-center px-0",
         )}
       >
@@ -98,8 +97,10 @@ export function BandSwitcher({
         <div
           role="menu"
           className={cn(
-            "border-border bg-surface animate-fade-up absolute left-0 z-50 w-56 rounded-md border p-1 shadow-lg",
-            menuPlacement === "up" ? "bottom-full mb-1" : "top-full mt-1",
+            "border-border bg-surface animate-fade-up rounded-md border p-1",
+            menuPlacement === "up"
+              ? "absolute bottom-full left-0 z-50 mb-1 w-56 shadow-lg"
+              : "mt-1",
           )}
         >
           <p className="text-faint px-2 py-1 text-[11px] font-semibold tracking-wider uppercase">

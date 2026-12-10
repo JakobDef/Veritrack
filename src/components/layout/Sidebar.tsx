@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { Wordmark } from "@/components/brand/Logo";
 import { BandSwitcher } from "./BandSwitcher";
+import { InstallHelp } from "./InstallHelp";
 import { NAV_ITEMS } from "./nav";
 import { Avatar } from "@/components/ui/Avatar";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -88,6 +89,9 @@ export function Sidebar() {
           </button>
         </div>
         <ThemeToggle className="self-start" />
+        <div className="hidden pointer-coarse:block">
+          <InstallHelp />
+        </div>
       </div>
     </aside>
   );

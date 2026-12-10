@@ -41,7 +41,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <RunningTabTitle />
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="border-border bg-bg/85 sticky top-0 z-30 border-b backdrop-blur">
+        <header className="border-border bg-bg/85 sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] backdrop-blur">
           <div className="flex items-center gap-3 px-4 py-2.5 md:px-6">
             <div className="md:hidden">
               <Wordmark />
@@ -51,7 +51,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="flex-1 px-4 pt-5 pb-24 md:px-6 md:pb-10">
+        <main className="flex-1 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 md:pb-10">
           {bandLoading && !isBandSetupRoute(pathname) ? <PageSkeleton /> : children}
         </main>
       </div>

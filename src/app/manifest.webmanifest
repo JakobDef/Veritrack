@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "Veritrack",
+  "short_name": "Veritrack",
+  "description": "Zeiterfassung, Projekte und Aufgaben für Bands.",
+  "lang": "de",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#121110",
+  "theme_color": "#121110",
+  "icons": [
+    { "src": "/icons/veritrack-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/veritrack-512.png", "sizes": "512x512", "type": "image/png" },
+    {
+      "src": "/icons/veritrack-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./Button";
@@ -18,7 +18,6 @@ export function Dialog({
   children,
   footer,
   size = "md",
-  overflow = "auto",
 }: {
   open: boolean;
   onClose: () => void;
@@ -27,19 +26,48 @@ export function Dialog({
   children?: React.ReactNode;
   footer?: React.ReactNode;
   size?: "sm" | "md" | "lg";
-  /**
-   * `visible` lets a nested menu (band switcher in Mehr) escape the body.
-   * Default `auto` keeps long forms scrollable.
-   */
-  overflow?: "auto" | "visible";
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (open && !el.open) el.showModal();
     if (!open && el.open) el.close();
+  }, [open]);
+
+  useEffect(() => {
+    const el = ref.current;
+    const viewport = window.visualViewport;
+    if (!open || !el || !viewport) return;
+
+    // On mobile the keyboard shrinks the visual viewport, sometimes without
+    // changing the layout viewport used by fixed elements and dvh units.
+    function syncViewport() {
+      if (!el || !viewport) return;
+      if (viewport.scale !== 1) {
+        el.style.removeProperty("--dialog-viewport-top");
+        el.style.removeProperty("--dialog-viewport-bottom");
+        return;
+      }
+      el.style.setProperty("--dialog-viewport-top", `${viewport.offsetTop}px`);
+      el.style.setProperty(
+        "--dialog-viewport-bottom",
+        `${Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height)}px`,
+      );
+    }
+
+    syncViewport();
+    viewport.addEventListener("resize", syncViewport);
+    viewport.addEventListener("scroll", syncViewport);
+    return () => {
+      viewport.removeEventListener("resize", syncViewport);
+      viewport.removeEventListener("scroll", syncViewport);
+      el.style.removeProperty("--dialog-viewport-top");
+      el.style.removeProperty("--dialog-viewport-bottom");
+    };
   }, [open]);
 
   // Esc triggers `cancel`, and the close button / backdrop trigger `close`.
@@ -56,52 +84,48 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      aria-labelledby="dialog-title"
+      aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
       onClick={(e) => {
         // Clicking the backdrop resolves to the <dialog> itself, never a child.
         if (e.target === ref.current) ref.current?.close();
       }}
       className={cn(
-        "bg-surface text-text border-border m-auto w-[calc(100vw-2rem)] rounded-lg border p-0 shadow-lg",
+        "dialog-viewport bg-surface text-text border-border m-auto max-h-none overflow-hidden rounded-lg border p-0 shadow-lg",
         "backdrop:bg-black/45 backdrop:backdrop-blur-[2px]",
         "open:animate-fade-up",
         widths[size],
       )}
     >
       {open ? (
-        <div
-          className={cn(
-            "flex max-h-[85vh] flex-col",
-            overflow === "visible" && "overflow-visible",
-          )}
-        >
-          <div className="border-border flex items-start gap-4 border-b px-5 py-4">
+        <div className="dialog-content flex flex-col">
+          <div className="border-border flex shrink-0 items-start gap-4 border-b px-4 py-3 sm:px-5 sm:py-4">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <h2 id="dialog-title" className="text-base font-semibold">
+              <h2 id={titleId} className="text-base font-semibold">
                 {title}
               </h2>
-              {description ? <p className="text-muted text-sm">{description}</p> : null}
+              {description ? (
+                <p id={descriptionId} className="text-muted text-sm">
+                  {description}
+                </p>
+              ) : null}
             </div>
             <Button
               variant="ghost"
               size="sm"
               iconOnly
+              className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0"
               onClick={onClose}
               aria-label="Dialog schließen"
             >
               <X className="size-4" aria-hidden />
             </Button>
           </div>
-          <div
-            className={cn(
-              "min-h-0 flex-1 px-5 py-4",
-              overflow === "auto" ? "overflow-y-auto" : "overflow-visible",
-            )}
-          >
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 sm:py-4">
             {children}
           </div>
           {footer ? (
-            <div className="border-border bg-surface-2/50 flex items-center justify-end gap-2 border-t px-5 py-3">
+            <div className="border-border bg-surface-2/50 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 py-3 sm:px-5">
               {footer}
             </div>
           ) : null}

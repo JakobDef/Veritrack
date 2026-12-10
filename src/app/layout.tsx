@@ -30,9 +30,13 @@ export const metadata: Metadata = {
     template: "%s · Veritrack",
   },
   description: "Zeiterfassung, Projekte und Aufgaben für Bands.",
+  icons: {
+    apple: { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+  },
 };
 
 export const viewport: Viewport = {
+  viewportFit: "cover",
   // The only literal colors in the app. Browser chrome reads this before any
   // stylesheet, so it cannot resolve a CSS variable. Keep in sync with
   // --vt-bg in globals.css.

@@ -4,7 +4,7 @@ import { forwardRef, useId } from "react";
 import { cn } from "@/lib/cn";
 
 const fieldBase =
-  "w-full rounded-md border border-border bg-surface px-3 text-sm text-text placeholder:text-faint " +
+  "w-full rounded-md border border-border bg-surface px-3 text-base md:text-sm md:pointer-coarse:text-base text-text placeholder:text-faint " +
   "transition-[border-color,box-shadow] duration-150 " +
   "hover:border-border-strong focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25 " +
   "disabled:cursor-not-allowed disabled:opacity-60 " +
@@ -63,7 +63,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       id={inputId}
       required={required}
       aria-invalid={error ? true : undefined}
-      className={cn(fieldBase, "h-10", className)}
+      className={cn(fieldBase, "h-11 md:h-10 md:pointer-coarse:h-11", className)}
       {...props}
     />
   );
@@ -125,7 +125,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
         id={inputId}
         required={required}
         aria-invalid={error ? true : undefined}
-        className={cn(fieldBase, "h-10 cursor-pointer appearance-none pr-9", className)}
+        className={cn(fieldBase, "h-11 cursor-pointer appearance-none pr-9 md:h-10 md:pointer-coarse:h-11", className)}
         {...props}
       >
         {children}

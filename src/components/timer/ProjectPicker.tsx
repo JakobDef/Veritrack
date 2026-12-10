@@ -22,6 +22,7 @@ export function ProjectPicker({
   disabled = false,
   size = "md",
   placeholder = "Projekt wählen",
+  inline = false,
   className,
 }: {
   projects: Project[];
@@ -30,6 +31,7 @@ export function ProjectPicker({
   disabled?: boolean;
   size?: "sm" | "md";
   placeholder?: string;
+  inline?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -134,6 +136,7 @@ export function ProjectPicker({
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={onKeyDown}
         role="combobox"
+        aria-label={selected?.name ? `Projekt: ${selected.name}` : "Projekt wählen"}
         aria-expanded={open}
         aria-controls={listboxId}
         aria-haspopup="listbox"
@@ -172,7 +175,10 @@ export function ProjectPicker({
           aria-label="Projekt"
           tabIndex={-1}
           onKeyDown={onKeyDown}
-          className="border-border bg-surface animate-fade-up absolute z-50 mt-1 max-h-64 w-full overflow-y-auto rounded-md border p-1 shadow-lg"
+          className={cn(
+            "border-border bg-surface animate-fade-up mt-1 w-full rounded-md border p-1",
+            !inline && "absolute z-50 max-h-64 overflow-y-auto shadow-lg",
+          )}
         >
           <li
             role="option"
@@ -181,7 +187,7 @@ export function ProjectPicker({
             onMouseEnter={() => setActiveIndex(NONE_INDEX)}
             onClick={() => choose(NONE_INDEX)}
             className={cn(
-              "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm",
+              "flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm md:min-h-0",
               activeIndex === NONE_INDEX && "bg-surface-2",
             )}
           >
@@ -201,7 +207,7 @@ export function ProjectPicker({
                 onMouseEnter={() => setActiveIndex(listIndex)}
                 onClick={() => choose(listIndex)}
                 className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm",
+                  "flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm md:min-h-0",
                   listIndex === activeIndex && "bg-surface-2",
                 )}
               >

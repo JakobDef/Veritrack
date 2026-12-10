@@ -44,7 +44,7 @@ export function CompanionPicker({
               onClick={() => toggle(member.id)}
               aria-pressed={selected}
               className={cn(
-                "border-border inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors",
+                "border-border inline-flex min-h-11 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors md:min-h-0",
                 selected
                   ? "border-accent bg-accent-soft text-accent"
                   : "text-muted hover:border-border-strong hover:text-text",

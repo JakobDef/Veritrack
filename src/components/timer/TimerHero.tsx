@@ -19,11 +19,17 @@ import { formatClock, formatDuration, formatTimeOfDay } from "@/lib/time";
 import { roleColorVar } from "@/lib/roleColors";
 import { cn } from "@/lib/cn";
 
+function focusDescription(input: HTMLInputElement | null) {
+  if (input && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    input.focus({ preventScroll: true });
+  }
+}
+
 /**
  * The one thing this app is about: start tracking after typing a description.
  *
  * Design contract, do not erode it. Idle state shows the last used project
- * already selected (including "Kein Projekt") and autofocuses the description.
+ * already selected (including "Kein Projekt") and autofocuses the description on desktop.
  * Start is gated only on a trimmed description. Type, then Enter.
  */
 export function TimerHero() {
@@ -234,11 +240,12 @@ export function TimerHero() {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && canStart) void onStart();
               }}
-              autoFocus
+              ref={focusDescription}
+              enterKeyHint="go"
               required
               placeholder="Woran arbeitest du?"
               aria-label="Beschreibung"
-              className="border-border bg-surface placeholder:text-faint hover:border-border-strong focus:border-accent focus:ring-accent/25 h-11 min-w-0 flex-1 rounded-md border px-3 text-sm transition-colors focus:ring-2 focus:outline-none"
+              className="border-border bg-surface placeholder:text-faint hover:border-border-strong focus:border-accent focus:ring-accent/25 h-11 min-w-0 flex-1 rounded-md border px-3 text-base transition-colors focus:ring-2 focus:outline-none md:text-sm md:pointer-coarse:text-base"
             />
             <Button
               variant="primary"
