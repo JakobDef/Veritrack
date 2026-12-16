@@ -57,32 +57,40 @@ export function useCollection<T>(query: Query<T> | null): Async<T[]> {
 }
 
 /** Live single document. `data` is null while loading and when the doc is missing. */
-export function useDocument<T>(ref: DocumentReference<T> | null): Async<T | null> {
-  const [stable, setStable] = useState<DocumentReference<T> | null>(ref);
-  const [state, setState] = useState<Async<T | null>>({
-    data: null,
-    loading: ref !== null,
-    error: null,
-  });
-
-  const same = ref === stable || (ref !== null && stable !== null && refEqual(ref, stable));
-  if (!same) {
-    setStable(ref);
-    setState({ data: null, loading: ref !== null, error: null });
+export function useDocument<T>(
+  ref: DocumentReference<T> | null,
+  { requireServer = false, attempt = 0 } = {},
+): Async<T | null> {
+  const [source, setSource] = useState({ ref, attempt, requireServer });
+  const [result, setResult] = useState<(Async<T | null> & { source: typeof source }) | null>(null);
+  const same =
+    ref === source.ref || (ref !== null && source.ref !== null && refEqual(ref, source.ref));
+  if (!same || attempt !== source.attempt || requireServer !== source.requireServer) {
+    setSource({ ref, attempt, requireServer });
   }
-  const active = same ? stable : ref;
 
   useEffect(() => {
+    const { ref: active, requireServer } = source;
     if (!active) return;
     return onSnapshot(
       active,
-      (snap) => setState({ data: snap.exists() ? snap.data() : null, loading: false, error: null }),
+      { includeMetadataChanges: requireServer },
+      (snap) => {
+        // Cached absence must never trigger band removal or a first-time onboarding redirect.
+        if (requireServer && (snap.metadata.fromCache || snap.metadata.hasPendingWrites)) return;
+        setResult({
+          source,
+          data: snap.exists() ? snap.data() : null,
+          loading: false,
+          error: null,
+        });
+      },
       (error) => {
         console.error("Firestore listener failed:", error);
-        setState({ data: null, loading: false, error });
+        setResult({ source, data: null, loading: false, error });
       },
     );
-  }, [active]);
+  }, [source]);
 
-  return state;
+  return result?.source === source ? result : { data: null, loading: ref !== null, error: null };
 }

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { BandStartupStatus } from "@/components/layout/BandStartupStatus";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { RunningTimerBar } from "@/components/timer/RunningTimerBar";
@@ -18,7 +19,7 @@ function isBandSetupRoute(pathname: string) {
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth();
-  const { hasNoBand, loading: bandLoading } = useBand();
+  const { profile, hasNoBand, activeBandId, startupError } = useBand();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -52,7 +53,18 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main className="flex-1 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 md:pb-10">
-          {bandLoading && !isBandSetupRoute(pathname) ? <PageSkeleton /> : children}
+          <div key={user.uid}>
+            {pathname === "/dashboard" ||
+            (profile && isBandSetupRoute(pathname)) ||
+            activeBandId ? (
+              children
+            ) : (
+              <div className="mx-auto flex max-w-6xl flex-col gap-4">
+                <BandStartupStatus />
+                {startupError ? null : <PageSkeleton />}
+              </div>
+            )}
+          </div>
         </main>
       </div>
       <MobileNav />

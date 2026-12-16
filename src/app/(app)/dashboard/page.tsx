@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, Clock3, FolderKanban, ListTodo, Play, Timer, Trash2 } from "lucide-react";
+import { BandStartupStatus } from "@/components/layout/BandStartupStatus";
 import { TimerHero } from "@/components/timer/TimerHero";
 import { TeamActivity } from "@/components/timer/TeamActivity";
 import { StatNugget } from "@/components/stats/StatNugget";
@@ -31,8 +32,45 @@ import { TASK_PRIORITY_LABELS, type TimeEntry } from "@/types/models";
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { activeBandId, band, member, can } = useBand();
-  const { projects, byId } = useProjects(activeBandId);
+  const { activeBandId, band, member } = useBand();
+  // Initial verification keeps the draft mounted. Once a band's verified
+  // identity changes, remount the timer to isolate its draft and pending state.
+  const [timerScope, setTimerScope] = useState({ bandId: activeBandId, generation: 0 });
+  if (timerScope.bandId !== activeBandId) {
+    setTimerScope({
+      bandId: activeBandId,
+      generation: timerScope.generation + (timerScope.bandId ? 1 : 0),
+    });
+  }
+  const firstName = (member?.displayName || user?.displayName || "").trim().split(/\s+/)[0];
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold">
+          {getGreeting()}
+          {firstName ? `, ${firstName}` : ""}
+        </h1>
+        {band ? <p className="text-muted text-sm">{band.name}</p> : null}
+      </header>
+
+      <BandStartupStatus />
+      <TimerHero key={timerScope.generation} />
+
+      {activeBandId && user ? <DashboardContent key={`${user.uid}:${activeBandId}`} /> : null}
+    </div>
+  );
+}
+
+function DashboardContent() {
+  const { user } = useAuth();
+  const { activeBandId, member, can } = useBand();
+  const {
+    projects,
+    byId,
+    loading: projectsLoading,
+    error: projectsError,
+  } = useProjects(activeBandId);
   const { remember } = useLastProject(activeBandId);
   const { toast, toastError } = useToast();
   const [restartingId, setRestartingId] = useState<string | null>(null);
@@ -49,26 +87,40 @@ export default function DashboardPage() {
   const thisWeek = useMemo(() => weekRange(mountedAt), [mountedAt]);
   const nowMs = mountedAt.getTime();
 
-  const { totalMinutes: todayMinutes } = useTimeEntries({
+  const {
+    totalMinutes: todayMinutes,
+    loading: todayLoading,
+    error: todayError,
+  } = useTimeEntries({
     bandId: activeBandId,
     userId: user?.uid,
     range: today,
   });
-  const { totalMinutes: weekMinutes } = useTimeEntries({
+  const {
+    totalMinutes: weekMinutes,
+    loading: weekLoading,
+    error: weekError,
+  } = useTimeEntries({
     bandId: activeBandId,
     userId: user?.uid,
     range: thisWeek,
   });
-  const { entries: recent, loading: recentLoading } = useTimeEntries({
+  const {
+    entries: recent,
+    loading: recentLoading,
+    error: recentError,
+  } = useTimeEntries({
     bandId: activeBandId,
     userId: user?.uid,
     max: 6,
   });
-  const { tasks: myTasks, loading: tasksLoading } = useMyOpenTasks(activeBandId, user?.uid ?? null);
+  const {
+    tasks: myTasks,
+    loading: tasksLoading,
+    error: tasksError,
+  } = useMyOpenTasks(activeBandId, user?.uid ?? null);
 
   const activeProjects = projects.filter((project) => project.status === "active").length;
-  const greeting = getGreeting();
-  const firstName = (member?.displayName ?? user?.displayName ?? "").split(" ")[0];
 
   async function restartEntry(entry: TimeEntry) {
     if (!user || !activeBandId || restartingId) return;
@@ -104,35 +156,45 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">
-          {greeting}
-          {firstName ? `, ${firstName}` : ""}
-        </h1>
-        <p className="text-muted text-sm">{band?.name ?? "Deine Band"}</p>
-      </header>
-
-      <TimerHero />
-
+    <>
       <div className="grid gap-3 sm:grid-cols-3">
         <StatNugget
           label="Heute"
-          value={formatDuration(todayMinutes)}
+          value={todayLoading || todayError ? "–" : formatDuration(todayMinutes)}
           icon={Clock3}
-          hint="deine erfasste Zeit"
+          hint={
+            todayError
+              ? "Zeit konnte nicht geladen werden"
+              : todayLoading
+                ? "Wird geladen"
+                : "deine erfasste Zeit"
+          }
         />
         <StatNugget
           label="Diese Woche"
-          value={formatDuration(weekMinutes)}
+          value={weekLoading || weekError ? "–" : formatDuration(weekMinutes)}
           icon={CalendarDays}
-          hint="Montag bis Sonntag"
+          hint={
+            weekError
+              ? "Zeit konnte nicht geladen werden"
+              : weekLoading
+                ? "Wird geladen"
+                : "Montag bis Sonntag"
+          }
         />
         <StatNugget
           label="Aktive Projekte"
-          value={String(activeProjects)}
+          value={projectsLoading || projectsError ? "–" : String(activeProjects)}
           icon={FolderKanban}
-          hint={projects.length > activeProjects ? `${projects.length} insgesamt` : undefined}
+          hint={
+            projectsError
+              ? "Projekte konnten nicht geladen werden"
+              : projectsLoading
+                ? "Wird geladen"
+                : projects.length > activeProjects
+                  ? `${projects.length} insgesamt`
+                  : undefined
+          }
         />
       </div>
 
@@ -148,7 +210,11 @@ export default function DashboardPage() {
             </Link>
           </CardHeader>
           <CardBody className="pt-4">
-            {tasksLoading ? (
+            {tasksError ? (
+              <p role="alert" className="text-danger text-sm">
+                Die Aufgaben konnten nicht geladen werden.
+              </p>
+            ) : tasksLoading ? (
               <SkeletonList rows={3} />
             ) : myTasks.length === 0 ? (
               <EmptyState
@@ -216,7 +282,11 @@ export default function DashboardPage() {
           </Link>
         </CardHeader>
         <CardBody className="pt-4">
-          {recentLoading ? (
+          {recentError ? (
+            <p role="alert" className="text-danger text-sm">
+              Die Zeiteinträge konnten nicht geladen werden.
+            </p>
+          ) : recentLoading ? (
             <SkeletonList rows={3} />
           ) : recent.length === 0 ? (
             <EmptyState
@@ -327,7 +397,7 @@ export default function DashboardPage() {
             : ""
         }
       />
-    </div>
+    </>
   );
 }
 

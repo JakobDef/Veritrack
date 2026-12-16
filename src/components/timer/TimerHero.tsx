@@ -3,12 +3,12 @@
 import { useMemo, useState } from "react";
 import { Play, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { ProjectPicker } from "./ProjectPicker";
 import { CompanionPicker } from "./CompanionPicker";
 import { useAuth } from "@/providers/AuthProvider";
 import { useBand } from "@/providers/BandProvider";
+import { useStartupTiming } from "@/hooks/useStartupTiming";
 import { useProjects } from "@/hooks/useProjects";
 import { useLastProject } from "@/hooks/useLastProject";
 import { useRunningTimer } from "@/hooks/useRunningTimer";
@@ -30,14 +30,26 @@ function focusDescription(input: HTMLInputElement | null) {
  *
  * Design contract, do not erode it. Idle state shows the last used project
  * already selected (including "Kein Projekt") and autofocuses the description on desktop.
- * Start is gated only on a trimmed description. Type, then Enter.
+ * Once access, projects and timer are ready, enter a description. Type, then Enter.
  */
 export function TimerHero() {
   const { user } = useAuth();
   const { activeBandId, can, members } = useBand();
-  const { projects, byId, loading: projectsLoading } = useProjects(activeBandId);
+  const {
+    projects,
+    byId,
+    loading: projectsLoading,
+    error: projectsError,
+  } = useProjects(activeBandId);
   const { lastProjectId, remember } = useLastProject(activeBandId);
-  const { entry, elapsed, loading: timerLoading } = useRunningTimer(activeBandId, user?.uid ?? null);
+  const {
+    entry,
+    elapsed,
+    loading: timerLoading,
+    error: timerError,
+  } = useRunningTimer(activeBandId, user?.uid ?? null);
+  useStartupTiming("projects", projectsLoading, activeBandId);
+  useStartupTiming("timer", timerLoading, activeBandId);
   const { toastError, toast } = useToast();
 
   /** `undefined` = picker untouched; `null` = user picked "Kein Projekt". */
@@ -69,7 +81,15 @@ export function TimerHero() {
 
   const runningProject = entry?.projectId ? byId.get(entry.projectId) : undefined;
   const accent = runningProject ? roleColorVar(runningProject.color) : "var(--vt-accent)";
-  const canStart = description.trim().length > 0;
+  const waiting = !activeBandId || projectsLoading || timerLoading;
+  const canStart =
+    !!activeBandId &&
+    can.trackTime &&
+    !waiting &&
+    !timerError &&
+    !projectsError &&
+    !busy &&
+    description.trim().length > 0;
 
   async function onStart() {
     if (!user || !activeBandId || !canStart) return;
@@ -126,11 +146,7 @@ export function TimerHero() {
     }
   }
 
-  if (projectsLoading || timerLoading) {
-    return <Skeleton className="h-52 w-full rounded-lg" />;
-  }
-
-  if (!can.trackTime) {
+  if (activeBandId && !can.trackTime) {
     return (
       <section className="border-border bg-surface rounded-lg border p-6">
         <p className="text-muted text-sm">
@@ -142,8 +158,7 @@ export function TimerHero() {
   }
 
   const running = entry !== null;
-  const mates =
-    user && entry ? sessionMateLabel(entry.participantIds, members, user.uid) : null;
+  const mates = user && entry ? sessionMateLabel(entry.participantIds, members, user.uid) : null;
 
   return (
     <section
@@ -151,9 +166,7 @@ export function TimerHero() {
         "relative rounded-lg border p-6 transition-shadow duration-300 sm:p-7",
         // overflow-hidden clips the project listbox. Only the running tile needs
         // it, to crop the accent bar to the rounded corners.
-        running
-          ? "overflow-hidden border-transparent shadow-glow"
-          : "border-border bg-surface",
+        running ? "overflow-hidden border-transparent shadow-glow" : "border-border bg-surface",
       )}
       style={
         running
@@ -175,7 +188,10 @@ export function TimerHero() {
       {running && entry ? (
         <div className="flex flex-col gap-5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase" style={{ color: accent }}>
+            <span
+              className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase"
+              style={{ color: accent }}
+            >
               <span
                 className="animate-live size-2 rounded-full"
                 style={{ backgroundColor: accent }}
@@ -195,7 +211,9 @@ export function TimerHero() {
                 {formatClock(elapsed)}
               </p>
               <p className="text-muted truncate text-sm">
-                {timeEntryProjectName(entry.projectId, runningProject)}
+                {entry.projectId && (projectsLoading || projectsError)
+                  ? "Projekt"
+                  : timeEntryProjectName(entry.projectId, runningProject)}
                 {entry.description ? ` · ${entry.description}` : ""}
                 {mates ? <span className="text-faint"> · {mates}</span> : null}
               </p>
@@ -232,6 +250,7 @@ export function TimerHero() {
               projects={trackable}
               value={selectedProjectId}
               onChange={setChosenProjectId}
+              disabled={waiting || !!projectsError || !!timerError || busy}
               className="sm:w-64"
             />
             <input
@@ -260,7 +279,21 @@ export function TimerHero() {
             </Button>
           </div>
 
-          {user ? (
+          {timerError ? (
+            <p role="alert" className="text-danger text-sm">
+              Der Timerstatus konnte nicht geladen werden.
+            </p>
+          ) : projectsError ? (
+            <p role="alert" className="text-danger text-sm">
+              Die Projekte konnten nicht geladen werden.
+            </p>
+          ) : activeBandId && waiting ? (
+            <p role="status" className="text-muted text-sm">
+              Timer und Projekte werden geladen.
+            </p>
+          ) : null}
+
+          {user && activeBandId ? (
             <CompanionPicker
               members={members}
               selfId={user.uid}

@@ -18,7 +18,7 @@ function BandOption({
   active: boolean;
   onSelect: () => void;
 }) {
-  const { data: band, loading } = useDocument(bandDoc(bandId));
+  const { data: band, loading } = useDocument(bandDoc(bandId), { requireServer: true });
   if (loading) {
     return <div className="text-muted px-2 py-1.5 text-sm">…</div>;
   }
@@ -48,7 +48,8 @@ export function BandSwitcher({
    */
   menuPlacement?: "up" | "inline";
 }) {
-  const { band, bandIds, activeBandId, setActiveBandId } = useBand();
+  const { band, bandIds, activeBandId, setActiveBandId, startupStage, startupError, hasNoBand } =
+    useBand();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -86,7 +87,14 @@ export function BandSwitcher({
         {!collapsed ? (
           <>
             <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              {band?.name ?? "Keine Band"}
+              {band?.name ??
+                (startupError
+                  ? "Band nicht verfügbar"
+                  : startupStage
+                    ? "Band wird geladen …"
+                    : hasNoBand
+                      ? "Keine Band"
+                      : "Band auswählen")}
             </span>
             <ChevronsUpDown className="text-faint size-3.5 shrink-0" aria-hidden />
           </>

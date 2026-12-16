@@ -4,7 +4,6 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { LogoMark } from "@/components/brand/Logo";
 import { useAuth } from "@/providers/AuthProvider";
-import { useBand } from "@/providers/BandProvider";
 
 /**
  * Entry point. Sends the visitor wherever they actually belong. Kept client-side
@@ -13,7 +12,6 @@ import { useBand } from "@/providers/BandProvider";
  */
 export default function Home() {
   const { user, loading: authLoading } = useAuth();
-  const { hasNoBand, loading: bandLoading } = useBand();
   const router = useRouter();
 
   useEffect(() => {
@@ -22,9 +20,8 @@ export default function Home() {
       router.replace("/login");
       return;
     }
-    if (bandLoading) return;
-    router.replace(hasNoBand ? "/bands" : "/dashboard");
-  }, [authLoading, user, bandLoading, hasNoBand, router]);
+    router.replace("/dashboard");
+  }, [authLoading, user, router]);
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-3">

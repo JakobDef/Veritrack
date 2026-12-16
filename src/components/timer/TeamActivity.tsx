@@ -18,7 +18,7 @@ export function TeamActivity() {
   const { user } = useAuth();
   const { activeBandId, members } = useBand();
   const { byId } = useProjects(activeBandId);
-  const { entries, loading } = useTeamRunningTimers(activeBandId);
+  const { entries, loading, error } = useTeamRunningTimers(activeBandId);
 
   const memberById = useMemo(() => {
     const map = new Map(members.map((member) => [member.id, member]));
@@ -28,6 +28,9 @@ export function TeamActivity() {
   const others = entries.filter(({ entry }) => entry.userId !== user?.uid);
 
   if (loading) return <SkeletonList rows={2} />;
+
+  if (error)
+    return <p className="text-danger text-sm">Die laufenden Timer konnten nicht geladen werden.</p>;
 
   if (others.length === 0) {
     return (
@@ -51,12 +54,7 @@ export function TeamActivity() {
             key={entry.id}
             className="hover:bg-surface-2 flex items-center gap-3 rounded-md px-2 py-2 transition-colors"
           >
-            <Avatar
-              name={member?.displayName}
-              src={member?.photoURL}
-              color={color}
-              size="sm"
-            />
+            <Avatar name={member?.displayName} src={member?.photoURL} color={color} size="sm" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{member?.displayName ?? "Unbekannt"}</p>
               <p className="text-muted truncate text-xs">

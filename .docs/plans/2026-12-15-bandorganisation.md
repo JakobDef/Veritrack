@@ -54,6 +54,15 @@ Projekte erhalten eine optionale Kategorie und eine sichtbare Zuständigkeit.
 - [x] Kategorien pro Band anlegen, umbenennen und entfernen. Projekte nach Kategorie mit Anzahl gruppieren, „Ohne Kategorie“ für Altbestände und entfernte Kategorien verwenden. Gruppen einzeln auf- und zuklappen, Zustand pro Nutzer und Band merken. Suche zeigt Treffer auch in geschlossenen Gruppen. Statusfilter und „Meine Projekte“ kombinieren. Tags erst bei Bedarf an überlappenden Filtern ergänzen.
 - [x] Bei Austritt oder Rollenwechsel verwaiste Zuständigkeiten sichtbar machen und eine Neuzuweisung erlauben.
 
+### 1.5. Dashboard-Start nach Anmeldung
+
+Der Dashboard-Rahmen erscheint nach der Anmeldung. In der Wartezeit zeigt das Dashboard, ob Profil, Band oder Mitgliedschaft geladen wird.
+
+- [x] Die zuletzt bestätigte Band als lokalen Hinweis pro Benutzer speichern. Nach Auflösung der Anmeldung Profil, Band und eigenes Mitgliedsdokument für den Hinweis parallel laden. Sobald das Profil vorliegt, die aktive Band anhand der gültigen Mitgliedschaften bestimmen und bei einer Abweichung auf den bestätigten Pfad wechseln.
+- [x] Dashboard und Timer progressiv rendern. Cache und Bandhinweis als Ladehilfe verwenden. Banddaten und Aktionen erst nach Bestätigung von Benutzer, Band und aktiver Mitgliedschaft anzeigen. Bei Konto- oder Bandwechsel alte Ergebnisse verwerfen. Nachstehende Bereiche laden unabhängig, sobald ihre Voraussetzungen vorliegen.
+- [x] Ladephasen, leeren Zustand und Fehler unterscheiden. Bei vorübergehenden Fehlern einen Neuversuch anbieten. Die Dauer von Auth, Profil, Band und Mitgliedschaft unabhängig messen und als lokale Entwicklungsdiagnostik ohne Benutzerdaten anzeigen.
+- [x] Im Browser gegen die Emulatoren Anmeldung, warmen Reload, verzögerte Antworten, Fehler mit Neuversuch, Konto- und Bandwechsel sowie ungültige Hinweise prüfen. Timerstart und Navigation für gültige Mitgliedschaften testen und die Zeiten bis zum Dashboard-Rahmen und zum bedienbaren Timer erfassen.
+
 ### 2a. Gemeinsame Aufgaben und Anfragen
 
 - [ ] Bandweite Aufgabenansicht mit „Ohne Projekt“, „Meine Aufgaben“ und Projektfilter ergänzen. Projektlose Aufgaben unter `bands/{bandId}/tasks/{taskId}` mit `projectId: null` führen. Bestehende Projektpfade weiter lesen. Pfadtypen, Converter, Abfragen, Regeln und Direktlinks für beide Formen testen. Verwaiste Aufgaben aus gelöschten Projekten separat behandeln.
@@ -127,3 +136,5 @@ Bestandsbands können die Funktionen schrittweise nutzen.
 - 2026-12-16 08:45 Phase 1 begonnen. Admins und Mitglieder erstellen und ändern Projekte, vergeben Zuständigkeiten und verwalten Kategorien. Nur Admins löschen Projekte. Betrachter lesen. Zuständigkeit verleiht keine Rechte.
 - 2026-12-16 08:49 Projektübersicht und Formulare im Browser mit zwei Konten geprüft. Verwaiste Verweise bleiben bei anderen Änderungen erhalten. Das Speichern eines Projekts überdeckte im mobilen Test die Navigation, deshalb die Meldung über die Tab-Leiste versetzt.
 - 2026-12-16 08:50 Phase 1 abgeschlossen. Typecheck, Lint, Build, 124 Unit-Tests, 95 Rules-Tests und Review erfolgreich. Chrome mit Desktop- und emulierter Handyansicht gegen lokale Emulatoren geprüft, einschließlich Bandanlage und Beitritt. Nächster Schritt ist Phase 2a.
+- 2026-12-16 10:06 Phase 1.5 vor Phase 2a eingeplant. Die Anmeldung ist im beobachteten Zustand abgeschlossen. Profil, Band oder Mitgliedschaft stehen noch aus.
+- 2026-12-16 10:12 Phase 1.5 im lokalen Chrome mit Emulatoren geprüft. Beim warmen Reload war die Eingabe nach 93 ms sichtbar und Start nach 158 ms bereit. Mit 6,3 s künstlicher Verzögerung waren es 125 ms und 6510 ms. Entwurf blieb beim Neuversuch erhalten. Profilfehler mit Neuversuch, ungültiger Hinweis, Bandanlage und Wechsel, Kontowechsel, Timer und Navigation erfolgreich geprüft. Die Live-Ursache ist noch offen.

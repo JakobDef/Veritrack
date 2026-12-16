@@ -66,7 +66,7 @@ export function useTeamRunningTimers(bandId: string | null) {
     () => (bandId ? query(timeEntriesCol(bandId), where("endTime", "==", null)) : null),
     [bandId],
   );
-  const { data, loading } = useCollection(q);
+  const { data, loading, error } = useCollection(q);
   const now = useNow(data.length > 0);
 
   const entries = useMemo(
@@ -77,5 +77,5 @@ export function useTeamRunningTimers(bandId: string | null) {
     [data, now],
   );
 
-  return { entries, loading };
+  return { entries, loading, error };
 }

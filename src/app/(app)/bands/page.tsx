@@ -18,7 +18,7 @@ import { normalizeInviteCode } from "@/lib/inviteCode";
 import { cn } from "@/lib/cn";
 
 function BandRow({ bandId, onOpen }: { bandId: string; onOpen: () => void }) {
-  const { data: band, loading } = useDocument(bandDoc(bandId));
+  const { data: band, loading } = useDocument(bandDoc(bandId), { requireServer: true });
 
   if (loading) return <Skeleton className="h-16 w-full" />;
   if (!band) return null;

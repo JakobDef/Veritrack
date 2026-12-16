@@ -1,11 +1,12 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useStartupTiming } from "@/hooks/useStartupTiming";
 import { useAuth } from "./AuthProvider";
 import { useCollection, useDocument, type Async } from "@/hooks/useCollection";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { bandDoc, memberDoc, membersCol, userDoc } from "@/lib/firebase/paths";
-import { removeBandFromUser } from "@/lib/data/users";
+import { ensureUserProfile, removeBandFromUser } from "@/lib/data/users";
 import * as perms from "@/lib/permissions";
 import type { Band, BandMember, UserProfile } from "@/types/models";
 
@@ -24,6 +25,9 @@ type BandContextValue = {
   membersLoading: boolean;
   membersError: Async<BandMember[]>["error"];
   loading: boolean;
+  startupStage: "auth" | "profile" | "band" | "membership" | null;
+  startupError: string | null;
+  retryStartup: () => void;
   /** True once auth and the profile have resolved and the user is in no band. */
   hasNoBand: boolean;
   can: {
@@ -43,49 +47,102 @@ const BandContext = createContext<BandContextValue | null>(null);
 
 export function BandProvider({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth();
-  const [storedBandId, setStoredBandId] = useLocalStorage(ACTIVE_BAND_KEY);
-
+  const [attempt, setAttempt] = useState(0);
+  const retryStartup = useCallback(() => setAttempt((previous) => previous + 1), []);
+  const [storedBandId, storeBandId] = useLocalStorage(
+    user ? `${ACTIVE_BAND_KEY}:${user.uid}` : null,
+  );
+  const [legacyBandId] = useLocalStorage(ACTIVE_BAND_KEY);
   const profileRef = useMemo(() => (user ? userDoc(user.uid) : null), [user]);
-  const { data: profile, loading: profileLoading } = useDocument(profileRef);
-
+  const options = { requireServer: true, attempt };
+  const profileState = useDocument(profileRef, options);
+  const profile = profileState.data;
+  const [failedCreation, setFailedCreation] = useState<{ uid: string; attempt: number } | null>(
+    null,
+  );
+  const missingProfile = !!user && !profileState.loading && !profileState.error && !profile;
+  useEffect(() => {
+    if (!user || !missingProfile) return;
+    let cancelled = false;
+    void ensureUserProfile(user).catch(() => {
+      if (!cancelled) setFailedCreation({ uid: user.uid, attempt });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, missingProfile, attempt]);
   const bandIds = useMemo(() => profile?.bandIds ?? [], [profile]);
 
-  /**
-   * Derived, never stored: the stored id only wins if the user is still in that
-   * band, otherwise fall back to their first one. Computing this during render
-   * rather than repairing it in an effect means a stale stored id can never
-   * cause a band-scoped query to run with the wrong id for one frame.
-   */
-  const activeBandId =
-    storedBandId && bandIds.includes(storedBandId) ? storedBandId : (bandIds[0] ?? null);
-
-  // Persist the resolved choice so the fallback survives the next reload.
-  useEffect(() => {
-    if (activeBandId && activeBandId !== storedBandId) setStoredBandId(activeBandId);
-  }, [activeBandId, storedBandId, setStoredBandId]);
-
   const setActiveBandId = useCallback(
-    (bandId: string | null) => setStoredBandId(bandId),
-    [setStoredBandId],
+    (id: string | null) => {
+      // A create/join write can finish before the profile listener receives its
+      // confirmation. Recheck instead of persisting the old fallback over it.
+      if (id && !bandIds.includes(id)) retryStartup();
+      storeBandId(id);
+    },
+    [bandIds, retryStartup, storeBandId],
   );
 
-  const bandRef = useMemo(() => (activeBandId ? bandDoc(activeBandId) : null), [activeBandId]);
-  const { data: band, loading: bandLoading } = useDocument(bandRef);
-
+  // Only the account-scoped hint may start speculative reads. The legacy shared
+  // preference is considered only after checking this user's confirmed profile.
+  const preferred = storedBandId ?? legacyBandId;
+  const selected = preferred && bandIds.includes(preferred) ? preferred : (bandIds[0] ?? null);
+  const hint = storedBandId && !storedBandId.includes("/") ? storedBandId : null;
+  const candidate = profileState.loading ? hint : selected;
+  const bandRef = useMemo(() => (candidate ? bandDoc(candidate) : null), [candidate]);
   const memberRef = useMemo(
-    () => (activeBandId && user ? memberDoc(activeBandId, user.uid) : null),
-    [activeBandId, user],
+    () => (candidate && user ? memberDoc(candidate, user.uid) : null),
+    [candidate, user],
   );
-  const { data: member, loading: memberLoading } = useDocument(memberRef);
+  const bandState = useDocument(bandRef, options);
+  const memberState = useDocument(memberRef, options);
+  useStartupTiming("profile", profileState.loading, user?.uid);
+  useStartupTiming("band", bandState.loading, candidate);
+  useStartupTiming("membership", memberState.loading, candidate);
+
+  const activeBandId =
+    selected &&
+    bandState.data?.id === selected &&
+    memberState.data?.id === user?.uid &&
+    perms.canReadBand(memberState.data)
+      ? selected
+      : null;
+  const band = activeBandId ? bandState.data : null;
+  const member = activeBandId ? memberState.data : null;
+
+  useEffect(() => {
+    if (activeBandId && activeBandId !== storedBandId) storeBandId(activeBandId);
+  }, [activeBandId, storedBandId, storeBandId]);
 
   const membersQuery = useMemo(
     () => (activeBandId ? membersCol(activeBandId) : null),
     [activeBandId],
   );
-  const { data: members, loading: membersLoading, error: membersError } = useCollection(membersQuery);
+  const {
+    data: members,
+    loading: membersLoading,
+    error: membersError,
+  } = useCollection(membersQuery);
 
-  const loading =
-    authLoading || (!!user && profileLoading) || bandLoading || memberLoading;
+  let startupStage: BandContextValue["startupStage"] = null;
+  let startupError: string | null = null;
+  if (authLoading) startupStage = "auth";
+  else if (
+    missingProfile &&
+    failedCreation &&
+    failedCreation.uid === user?.uid &&
+    failedCreation.attempt === attempt
+  )
+    startupError = "Dein Profil konnte nicht angelegt werden.";
+  else if (profileState.error) startupError = "Dein Profil konnte nicht geladen werden.";
+  else if (user && (profileState.loading || !profile)) startupStage = "profile";
+  else if (selected && (bandState.error || memberState.error)) {
+    startupError = "Der Zugriff auf die Band konnte nicht bestätigt werden.";
+  } else if (bandState.loading) startupStage = "band";
+  else if (memberState.loading) startupStage = "membership";
+  else if (selected && !activeBandId) startupError = "Diese Band ist nicht mehr verfügbar.";
+  const loading = startupStage !== null;
+  const hasNoBand = !!user && !!profile && bandIds.length === 0;
 
   const value = useMemo<BandContextValue>(
     () => ({
@@ -99,7 +156,10 @@ export function BandProvider({ children }: { children: React.ReactNode }) {
       membersLoading,
       membersError,
       loading,
-      hasNoBand: !authLoading && !!user && !profileLoading && bandIds.length === 0,
+      startupStage,
+      startupError,
+      retryStartup,
+      hasNoBand,
       can: {
         manageBand: perms.canManageBand(member),
         manageMembers: perms.canManageMembers(member),
@@ -123,16 +183,19 @@ export function BandProvider({ children }: { children: React.ReactNode }) {
       membersLoading,
       membersError,
       loading,
-      authLoading,
-      user,
-      profileLoading,
+      startupStage,
+      startupError,
+      retryStartup,
+      hasNoBand,
     ],
   );
 
   return (
     <BandContext.Provider value={value}>
       {user
-        ? bandIds.map((id) => <StaleBandPruner key={id} userId={user.uid} bandId={id} />)
+        ? bandIds.map((id) => (
+            <StaleBandPruner key={user.uid + "/" + id} userId={user.uid} bandId={id} />
+          ))
         : null}
       {children}
     </BandContext.Provider>
@@ -148,7 +211,7 @@ export function BandProvider({ children }: { children: React.ReactNode }) {
  * profile; only this client can write `users/{uid}`.
  */
 function StaleBandPruner({ userId, bandId }: { userId: string; bandId: string }) {
-  const { data: band, loading, error } = useDocument(bandDoc(bandId));
+  const { data: band, loading, error } = useDocument(bandDoc(bandId), { requireServer: true });
   useEffect(() => {
     if (loading) return;
     const missing = !band && !error;

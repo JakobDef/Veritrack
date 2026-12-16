@@ -11,6 +11,7 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth";
+import { useStartupTiming } from "@/hooks/useStartupTiming";
 import { auth } from "@/lib/firebase/client";
 import { ensureUserProfile } from "@/lib/data/users";
 
@@ -29,22 +30,13 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  useStartupTiming("auth", loading);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (next) => {
-      // Release the app first. Awaiting the profile write here would hold the
-      // whole UI behind a Firestore round-trip on every single page load,
-      // including the overwhelmingly common case where the profile has existed
-      // for months. The profile is only needed by band-scoped screens, which
-      // render their own loading state anyway.
+      // BandProvider handles missing profiles after the first confirmed snapshot.
       setUser(next);
       setLoading(false);
-
-      if (next) {
-        // Idempotent: a no-op once the profile exists. A failure here must not
-        // block sign-in; the bands screen surfaces the resulting empty state.
-        void ensureUserProfile(next).catch(() => {});
-      }
     });
     return unsubscribe;
   }, []);
