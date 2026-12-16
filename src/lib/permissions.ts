@@ -46,11 +46,11 @@ export function canManageMembers(member: Member): boolean {
 }
 
 export function canCreateProject(member: Member): boolean {
-  return isAdmin(member);
+  return canWrite(member);
 }
 
 export function canEditProject(member: Member): boolean {
-  return isAdmin(member);
+  return canWrite(member);
 }
 
 export function canDeleteProject(member: Member): boolean {

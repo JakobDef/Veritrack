@@ -17,6 +17,8 @@ import { TaskDialog } from "@/components/tasks/TaskDialog";
 import { useAuth } from "@/providers/AuthProvider";
 import { useBand } from "@/providers/BandProvider";
 import { useDocument } from "@/hooks/useCollection";
+import { useCategories } from "@/hooks/useCategories";
+import { projectOwnerName } from "@/lib/projectOwner";
 import { useTasks } from "@/hooks/useTasks";
 import { useTimeEntries } from "@/hooks/useTimeEntries";
 import { projectDoc } from "@/lib/firebase/paths";
@@ -29,20 +31,21 @@ import { PROJECT_STATUS_LABELS, type Task, type TaskStatus } from "@/types/model
 
 const STATUS_TONE = { active: "success", paused: "warning", done: "neutral" } as const;
 
-export default function ProjectDetailPage({
-  params,
-}: {
-  params: Promise<{ projectId: string }>;
-}) {
+export default function ProjectDetailPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = use(params);
   const { user } = useAuth();
-  const { activeBandId, members, can } = useBand();
+  const { activeBandId, members, membersLoading, membersError, can } = useBand();
   const router = useRouter();
   const { toast, toastError } = useToast();
 
   const { data: project, loading } = useDocument(
     activeBandId ? projectDoc(activeBandId, projectId) : null,
   );
+  const {
+    categories,
+    loading: categoriesLoading,
+    error: categoriesError,
+  } = useCategories(activeBandId);
   const { byStatus, counts, loading: tasksLoading } = useTasks(activeBandId, projectId);
   const { entries } = useTimeEntries({ bandId: activeBandId });
 
@@ -109,7 +112,7 @@ export default function ProjectDetailPage({
   }
 
   async function onDelete() {
-    if (!activeBandId) return;
+    if (!activeBandId || !can.deleteProject) return;
     setBusy(true);
     try {
       await deleteProject(activeBandId, projectId);
@@ -132,22 +135,43 @@ export default function ProjectDetailPage({
       </Link>
 
       <header className="border-border bg-surface relative overflow-hidden rounded-lg border p-5 sm:p-6">
-        <span aria-hidden className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: color }} />
+        <span
+          aria-hidden
+          className="absolute inset-x-0 top-0 h-1"
+          style={{ backgroundColor: color }}
+        />
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold">{project.name}</h1>
+              <h1 className="wrap-anywhere text-2xl font-semibold">{project.name}</h1>
               <Badge tone={STATUS_TONE[project.status]}>
                 {PROJECT_STATUS_LABELS[project.status]}
               </Badge>
             </div>
             {project.description ? (
-              <p className="text-muted max-w-2xl text-sm">{project.description}</p>
+              <p className="text-muted max-w-2xl wrap-anywhere text-sm">{project.description}</p>
             ) : null}
-            <div className="text-muted flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            <div className="text-muted flex flex-wrap items-center gap-x-4 gap-y-1 wrap-anywhere text-xs">
               <span className="flex items-center gap-1.5">
                 <Timer className="size-3.5" aria-hidden />
                 {formatDuration(trackedMinutes)} erfasst
+              </span>
+              <span>
+                Kategorie ·{" "}
+                {categoriesLoading
+                  ? "Wird geladen"
+                  : categoriesError
+                    ? "Nicht verfügbar"
+                    : (categories.find((category) => category.id === project.categoryId)?.name ??
+                      "Ohne Kategorie")}
+              </span>
+              <span>
+                Projektleitung ·{" "}
+                {membersLoading
+                  ? "Wird geladen"
+                  : membersError
+                    ? "Nicht verfügbar"
+                    : projectOwnerName(project.ownerId, members)}
               </span>
               <span>
                 {counts.done}/{counts.total} Aufgaben erledigt
@@ -161,7 +185,7 @@ export default function ProjectDetailPage({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             {can.trackTime ? (
               <Button
                 variant="primary"
@@ -175,21 +199,26 @@ export default function ProjectDetailPage({
                 Timer starten
               </Button>
             ) : null}
-            {can.manageBand ? (
-              <>
-                <Button variant="secondary" iconOnly onClick={() => setEditOpen(true)} aria-label="Projekt bearbeiten">
-                  <Pencil className="size-4" aria-hidden />
-                </Button>
-                <Button
-                  variant="ghost"
-                  iconOnly
-                  onClick={() => setDeleteOpen(true)}
-                  aria-label="Projekt löschen"
-                  className="text-danger"
-                >
-                  <Trash2 className="size-4" aria-hidden />
-                </Button>
-              </>
+            {can.editProject ? (
+              <Button
+                variant="secondary"
+                iconOnly
+                onClick={() => setEditOpen(true)}
+                aria-label="Projekt bearbeiten"
+              >
+                <Pencil className="size-4" aria-hidden />
+              </Button>
+            ) : null}
+            {can.deleteProject ? (
+              <Button
+                variant="ghost"
+                iconOnly
+                onClick={() => setDeleteOpen(true)}
+                aria-label="Projekt löschen"
+                className="text-danger"
+              >
+                <Trash2 className="size-4" aria-hidden />
+              </Button>
             ) : null}
           </div>
         </div>
@@ -217,13 +246,17 @@ export default function ProjectDetailPage({
         ) : null}
       </section>
 
-      {activeBandId && user ? (
+      {activeBandId && user && can.editProject ? (
         <ProjectForm
           open={editOpen}
           onClose={() => setEditOpen(false)}
           bandId={activeBandId}
           userId={user.uid}
           project={project}
+          categories={categories}
+          members={members}
+          categoriesReady={!categoriesLoading && !categoriesError}
+          membersReady={!membersLoading && !membersError}
         />
       ) : null}
 
@@ -295,7 +328,7 @@ export default function ProjectDetailPage({
       </Dialog>
 
       <ConfirmDialog
-        open={deleteOpen}
+        open={deleteOpen && can.deleteProject}
         onClose={() => setDeleteOpen(false)}
         onConfirm={() => void onDelete()}
         loading={busy}

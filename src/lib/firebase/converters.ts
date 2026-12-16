@@ -8,6 +8,7 @@ import {
 import type {
   Band,
   BandMember,
+  Category,
   InviteCode,
   MemberStatus,
   PermissionRole,
@@ -124,6 +125,13 @@ export const memberConverter: FirestoreDataConverter<BandMember> = {
 
 const PROJECT_STATUSES: ProjectStatus[] = ["active", "paused", "done"];
 
+export const categoryConverter: FirestoreDataConverter<Category> = {
+  toFirestore: stripId,
+  fromFirestore(snap: QueryDocumentSnapshot, options?: SnapshotOptions): Category {
+    return { id: snap.id, name: str(snap.data(options).name, "Unbenannte Kategorie") };
+  },
+};
+
 export const projectConverter: FirestoreDataConverter<Project> = {
   toFirestore: stripId,
   fromFirestore(snap: QueryDocumentSnapshot, options?: SnapshotOptions): Project {
@@ -137,6 +145,8 @@ export const projectConverter: FirestoreDataConverter<Project> = {
       createdAt: toDate(d.createdAt),
       createdBy: str(d.createdBy),
       dueDate: toDateOrNull(d.dueDate),
+      categoryId: strOrNull(d.categoryId),
+      ownerId: strOrNull(d.ownerId),
     };
   },
 };

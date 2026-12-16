@@ -9,7 +9,16 @@ import { useToast } from "@/components/ui/Toast";
 import { ROLE_COLOR_KEYS, ROLE_COLOR_LABELS, roleColorVar } from "@/lib/roleColors";
 import { createProject, updateProject } from "@/lib/data/projects";
 import { formatDateInput } from "@/lib/dates";
-import { PROJECT_STATUS_LABELS, type Project, type ProjectStatus } from "@/types/models";
+import {
+  PROJECT_STATUS_LABELS,
+  type Project,
+  type ProjectStatus,
+  type Category,
+  type BandMember,
+} from "@/types/models";
+
+import { canWrite } from "@/lib/permissions";
+import { projectOwnerName } from "@/lib/projectOwner";
 
 type Draft = {
   name: string;
@@ -17,6 +26,8 @@ type Draft = {
   status: ProjectStatus;
   color: string;
   dueDate: string;
+  categoryId: string;
+  ownerId: string;
 };
 
 function draftFrom(project: Project | null): Draft {
@@ -25,6 +36,8 @@ function draftFrom(project: Project | null): Draft {
     description: project?.description ?? "",
     status: project?.status ?? "active",
     color: project?.color ?? "role-1",
+    categoryId: project?.categoryId ?? "",
+    ownerId: project?.ownerId ?? "",
     dueDate: project?.dueDate ? formatDateInput(project.dueDate) : "",
   };
 }
@@ -35,6 +48,10 @@ export function ProjectForm({
   bandId,
   userId,
   project,
+  categories,
+  members,
+  categoriesReady,
+  membersReady,
   onCreated,
 }: {
   open: boolean;
@@ -43,9 +60,14 @@ export function ProjectForm({
   userId: string;
   /** Null means "create". */
   project: Project | null;
+  categories: Category[];
+  members: BandMember[];
+  categoriesReady: boolean;
+  membersReady: boolean;
   onCreated?: (projectId: string) => void;
 }) {
-  const [draft, setDraft] = useState<Draft>(() => draftFrom(project));
+  const [initial, setInitial] = useState<Draft>(() => draftFrom(project));
+  const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
   const { toast, toastError } = useToast();
 
@@ -57,14 +79,28 @@ export function ProjectForm({
   const seedKey = open ? (project?.id ?? "new") : null;
   if (seedKey !== seededFor) {
     setSeededFor(seedKey);
-    if (seedKey) setDraft(draftFrom(project));
+    if (seedKey) {
+      const next = draftFrom(project);
+      setInitial(next);
+      setDraft(next);
+    }
   }
 
   const isEdit = project !== null;
+  const owners = members.filter(canWrite);
+  const oldOwner = draft.ownerId && !owners.some((owner) => owner.id === draft.ownerId);
+  const oldCategory =
+    draft.categoryId && !categories.some((category) => category.id === draft.categoryId);
+
+  const categoryChanged = draft.categoryId !== initial.categoryId;
+  const ownerChanged = draft.ownerId !== initial.ownerId;
+  const invalidReferences =
+    (categoryChanged && draft.categoryId !== "" && (!categoriesReady || !!oldCategory)) ||
+    (ownerChanged && draft.ownerId !== "" && (!membersReady || !!oldOwner));
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!draft.name.trim()) return;
+    if (invalidReferences || !draft.name.trim()) return;
     setBusy(true);
     try {
       const payload = {
@@ -72,6 +108,8 @@ export function ProjectForm({
         description: draft.description,
         status: draft.status,
         color: draft.color,
+        ...(!isEdit || categoryChanged ? { categoryId: draft.categoryId || null } : {}),
+        ...(!isEdit || ownerChanged ? { ownerId: draft.ownerId || null } : {}),
         dueDate: draft.dueDate ? new Date(`${draft.dueDate}T12:00:00`) : null,
       };
       if (isEdit) {
@@ -95,9 +133,6 @@ export function ProjectForm({
       open={open}
       onClose={onClose}
       title={isEdit ? "Projekt bearbeiten" : "Neues Projekt"}
-      description={
-        isEdit ? undefined : "Zeit wird immer auf ein Projekt gebucht. Ein Name reicht zum Start."
-      }
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
@@ -108,7 +143,7 @@ export function ProjectForm({
             form="project-form"
             type="submit"
             loading={busy}
-            disabled={!draft.name.trim()}
+            disabled={invalidReferences || !draft.name.trim()}
           >
             {isEdit ? "Speichern" : "Projekt anlegen"}
           </Button>
@@ -152,6 +187,52 @@ export function ProjectForm({
           />
         </div>
 
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Select
+            label="Kategorie"
+            className="min-w-0"
+            value={draft.categoryId}
+            onChange={(e) => setDraft((d) => ({ ...d, categoryId: e.target.value }))}
+          >
+            <option value="">Ohne Kategorie</option>
+            {oldCategory ? (
+              <option value={draft.categoryId} disabled>
+                {categoriesReady ? "Entfernte Kategorie" : "Kategorie nicht verfügbar"}
+              </option>
+            ) : null}
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            label="Projektleitung"
+            className="min-w-0"
+            value={draft.ownerId}
+            onChange={(e) => setDraft((d) => ({ ...d, ownerId: e.target.value }))}
+          >
+            <option value="">Nicht zugewiesen</option>
+            {oldOwner ? (
+              <option value={draft.ownerId} disabled>
+                {membersReady
+                  ? projectOwnerName(draft.ownerId, members)
+                  : "Zuständigkeit nicht verfügbar"}
+              </option>
+            ) : null}
+            {owners.map((owner) => (
+              <option key={owner.id} value={owner.id}>
+                {projectOwnerName(owner.id, members)}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        {invalidReferences ? (
+          <p role="status" className="text-muted text-sm">
+            Die gewählte Zuordnung ist nicht mehr verfügbar. Wähle eine andere Option.
+          </p>
+        ) : null}
         <Field label="Farbe">
           <div className="flex flex-wrap gap-2">
             {ROLE_COLOR_KEYS.map((key) => {
@@ -172,7 +253,9 @@ export function ProjectForm({
                       : undefined,
                   }}
                 >
-                  {selected ? <Check className="size-4 text-white drop-shadow" aria-hidden /> : null}
+                  {selected ? (
+                    <Check className="size-4 text-white drop-shadow" aria-hidden />
+                  ) : null}
                 </button>
               );
             })}

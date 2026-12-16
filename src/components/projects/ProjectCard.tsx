@@ -18,11 +18,13 @@ const STATUS_TONE = {
 export function ProjectCard({
   project,
   trackedMinutes,
+  ownerName,
   taskCounts,
   nowMs,
 }: {
   project: Project;
   trackedMinutes: number;
+  ownerName: string;
   taskCounts?: { done: number; total: number };
   nowMs: number;
 }) {
@@ -33,7 +35,11 @@ export function ProjectCard({
   return (
     <Card interactive className="relative overflow-hidden">
       {/* Color spine: identifies the project at a glance across every surface. */}
-      <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ backgroundColor: color }} />
+      <span
+        aria-hidden
+        className="absolute inset-y-0 left-0 w-1"
+        style={{ backgroundColor: color }}
+      />
       <Link href={`/projects/${project.id}`} className="flex h-full flex-col gap-3 p-5 pl-6">
         <div className="flex items-start justify-between gap-3">
           <h3 className="min-w-0 flex-1 truncate font-semibold">{project.name}</h3>
@@ -45,6 +51,8 @@ export function ProjectCard({
         ) : (
           <p className="text-faint text-sm italic">Keine Beschreibung</p>
         )}
+
+        <p className="text-muted wrap-anywhere text-xs">Projektleitung · {ownerName}</p>
 
         <div className="text-muted mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
           <span className="flex items-center gap-1.5">

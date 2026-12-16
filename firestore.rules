@@ -7,7 +7,7 @@ rules_version = '2';
 //   - Time entries are writable by the owner or an admin. A session mate may
 //     close or discard another participant's still-running copy, and a writer
 //     may create a running copy for another writer in the same session.
-//   - Band settings, projects and member management are admin-only.
+//   - Band settings, project deletion and member management are admin-only.
 //   - `permissionRole` (admin | member | viewer) is the ONLY thing that grants
 //     rights. `role` is the functional role ("Gitarre") and is deliberately
 //     never consulted here.
@@ -226,10 +226,45 @@ service cloud.firestore {
           || (request.auth.uid == memberId && resource.data.permissionRole == 'member');
       }
 
-      // ---- projects --------------------------------------------------------
-      match /projects/{projectId} {
+      // Project responsibility is informational. Only active writers can be assigned.
+      match /categories/{categoryId} {
         allow read: if isMember(bandId);
-        allow create, update, delete: if isAdmin(bandId);
+        allow create, update: if canWrite(bandId)
+          && request.resource.data.keys().hasOnly(['name'])
+          && request.resource.data.name is string
+          && request.resource.data.name.trim().size() > 0;
+        allow delete: if canWrite(bandId);
+      }
+
+      match /projects/{projectId} {
+        function validProject() {
+          let data = request.resource.data;
+          let owner = data.get('ownerId', null);
+          let category = data.get('categoryId', null);
+          return data.name is string && data.name.trim().size() > 0
+            && data.status in ['active', 'paused', 'done']
+            && data.description is string && data.color is string
+            && (data.get('dueDate', null) == null || data.dueDate is timestamp)
+            // Stale references remain editable until explicitly reassigned.
+            && (owner == null || (resource != null && owner == resource.data.get('ownerId', null))
+              || (owner is string && targetCanWrite(bandId, owner)))
+            && (category == null || (resource != null && category == resource.data.get('categoryId', null))
+              || (category is string
+              && exists(/databases/$(database)/documents/bands/$(bandId)/categories/$(category))));
+        }
+
+        allow read: if isMember(bandId);
+        allow create: if canWrite(bandId)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.keys().hasOnly(['name', 'description', 'color', 'status',
+            'dueDate', 'ownerId', 'categoryId', 'createdAt', 'createdBy'])
+          && validProject();
+        allow update: if canWrite(bandId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+            ['name', 'description', 'color', 'status', 'dueDate', 'ownerId', 'categoryId'])
+          && validProject();
+        allow delete: if isAdmin(bandId);
 
         // ---- tasks ---------------------------------------------------------
         match /tasks/{taskId} {

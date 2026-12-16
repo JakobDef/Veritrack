@@ -5,6 +5,7 @@ import {
   canDeleteProject,
   canEditFunctionalRole,
   canEditPermissionRole,
+  canEditProject,
   canEditTask,
   canEditTimeEntry,
   canLeaveBand,
@@ -70,7 +71,7 @@ describe("role predicates", () => {
   });
 });
 
-describe("band and project management is admin-only", () => {
+describe("band management and project deletion are admin-only", () => {
   it.each([
     ["admin", admin, true],
     ["member", plain, false],
@@ -78,8 +79,15 @@ describe("band and project management is admin-only", () => {
   ] as const)("%s", (_label, subject, expected) => {
     expect(canManageBand(subject)).toBe(expected);
     expect(canManageMembers(subject)).toBe(expected);
-    expect(canCreateProject(subject)).toBe(expected);
     expect(canDeleteProject(subject)).toBe(expected);
+  });
+});
+
+describe("project creation and editing", () => {
+  it.each([admin, plain, viewer, invited, null])("follows active writer rights for %j", (subject) => {
+    const allowed = subject === admin || subject === plain;
+    expect(canCreateProject(subject)).toBe(allowed);
+    expect(canEditProject(subject)).toBe(allowed);
   });
 });
 

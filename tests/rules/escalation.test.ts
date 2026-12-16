@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
 import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from "firebase/firestore";
 import {
@@ -289,5 +289,55 @@ describe("a session mate cannot keep writing after the copy is closed", () => {
         participantIds: [MEMBER, ADMIN],
       }),
     );
+  });
+});
+
+describe("shared project management", () => {
+  it("keeps authorship and responsibility separate from permissions after demotion", async () => {
+    const db = as(env, MEMBER);
+    const category = doc(db, "bands", BAND_ID, "categories", "music");
+    const project = doc(db, "bands", BAND_ID, "projects", "song");
+    await assertSucceeds(setDoc(category, { name: "Songs" }));
+    const data = {
+      name: "Demo", description: "", color: "role-1", status: "active",
+      createdAt: new Date(), createdBy: MEMBER, ownerId: MEMBER, categoryId: category.id,
+    };
+    await assertFails(setDoc(project, { ...data, createdBy: ADMIN }));
+    await assertSucceeds(setDoc(project, data));
+    await assertFails(updateDoc(project, { createdBy: ADMIN }));
+    await assertFails(updateDoc(project, { createdAt: new Date(0) }));
+    await assertFails(deleteDoc(project));
+    await assertSucceeds(updateDoc(memberRef(as(env, ADMIN), MEMBER), { permissionRole: "viewer" }));
+    await assertSucceeds(getDoc(category));
+    await assertSucceeds(getDoc(project));
+    await assertFails(updateDoc(project, { ownerId: null, name: "Changed" }));
+    await assertFails(setDoc(doc(db, "bands", BAND_ID, "projects", "other"), { ...data, ownerId: null }));
+    await assertFails(updateDoc(category, { name: "Other" }));
+    await assertFails(deleteDoc(category));
+  });
+
+  it("lets a member categorize an old project and repair a removed assignment", async () => {
+    const db = as(env, MEMBER);
+    const project = doc(db, "bands", BAND_ID, "projects", PROJECT_ID_1);
+    const category = doc(db, "bands", BAND_ID, "categories", "music");
+    await assertFails(setDoc(category, { name: "   " }));
+    await assertFails(setDoc(category, { name: "Songs", permissionRole: "admin" }));
+    await assertFails(updateDoc(project, { categoryId: category.id }));
+    await assertFails(updateDoc(project, { ownerId: VIEWER }));
+    await assertFails(updateDoc(project, { ownerId: "absent" }));
+    await assertSucceeds(setDoc(category, { name: "Songs" }));
+    await assertSucceeds(updateDoc(category, { name: "Releases" }));
+    await assertSucceeds(updateDoc(project, { categoryId: category.id, ownerId: MEMBER }));
+    await assertSucceeds(deleteDoc(category));
+    await assertSucceeds(deleteDoc(memberRef(as(env, ADMIN), MEMBER)));
+    await assertFails(getDoc(project));
+    await assertFails(setDoc(category, { name: "Again" }));
+    const adminProject = doc(as(env, ADMIN), "bands", BAND_ID, "projects", PROJECT_ID_1);
+    await assertSucceeds(updateDoc(adminProject, { name: "Revised" }));
+    expect((await getDoc(adminProject)).data()).toMatchObject({
+      ownerId: MEMBER,
+      categoryId: category.id,
+    });
+    await assertSucceeds(updateDoc(adminProject, { ownerId: ADMIN, categoryId: null }));
   });
 });

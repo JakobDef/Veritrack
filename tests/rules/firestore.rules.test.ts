@@ -144,8 +144,8 @@ describe("projects", () => {
     );
   });
 
-  it("denies a member creating a project", async () => {
-    await assertFails(
+  it("allows a member to create a project", async () => {
+    await assertSucceeds(
       setDoc(doc(as(env, MEMBER), "bands", BAND_ID, "projects", "new-project"), {
         name: "Tour",
         description: "",

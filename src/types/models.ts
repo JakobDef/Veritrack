@@ -70,6 +70,8 @@ export type BandMember = {
   viaInviteCode: string | null;
 };
 
+export type Category = { id: string; name: string };
+
 export type Project = {
   id: string;
   name: string;
@@ -79,6 +81,8 @@ export type Project = {
   createdAt: Date;
   createdBy: string;
   dueDate: Date | null;
+  categoryId: string | null;
+  ownerId: string | null;
 };
 
 export type Task = {
@@ -177,7 +181,7 @@ export const PERMISSION_ROLE_LABELS: Record<PermissionRole, string> = {
 
 export const PERMISSION_ROLE_HINTS: Record<PermissionRole, string> = {
   admin: "Verwaltet Band, Mitglieder, Projekte und Abrechnung.",
-  member: "Trackt Zeit und bearbeitet Aufgaben.",
+  member: "Trackt Zeit und bearbeitet Projekte, Kategorien und Aufgaben.",
   viewer: "Sieht alles, ändert nichts.",
 };
 

@@ -10,6 +10,8 @@ export type ProjectInput = {
   status?: ProjectStatus;
   color?: string;
   dueDate?: Date | null;
+  categoryId?: string | null;
+  ownerId?: string | null;
 };
 
 export async function createProject(
@@ -25,6 +27,8 @@ export async function createProject(
     createdAt: serverTimestamp(),
     createdBy,
     dueDate: input.dueDate ?? null,
+    categoryId: input.categoryId ?? null,
+    ownerId: input.ownerId ?? null,
   });
   return ref.id;
 }
@@ -40,6 +44,8 @@ export async function updateProject(
   if (input.status !== undefined) payload.status = input.status;
   if (input.color !== undefined) payload.color = input.color;
   if (input.dueDate !== undefined) payload.dueDate = input.dueDate;
+  if (input.categoryId !== undefined) payload.categoryId = input.categoryId;
+  if (input.ownerId !== undefined) payload.ownerId = input.ownerId;
   if (Object.keys(payload).length === 0) return;
   await updateDoc(projectDoc(bandId, projectId).withConverter(null), payload);
 }

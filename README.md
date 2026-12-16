@@ -70,8 +70,8 @@ Zwei getrennte Konzepte, die absichtlich nichts miteinander zu tun haben:
 
 - **Rolle** (Gitarre, Gesang, Management): rein informativ, gibt Farbe im Timetable und im Profil.
 - **Berechtigung**: steuert die Rechte.
-  - **Admin** verwaltet Band, Mitglieder und Projekte und darf alle Zeiteinträge korrigieren.
-  - **Mitglied** trackt eigene Zeit und bearbeitet Aufgaben.
+  - **Admin** verwaltet Band und Mitglieder, darf Projekte löschen und unbezahlte Zeiteinträge korrigieren.
+  - **Mitglied** erfasst eigene Zeit, verwaltet Kategorien und kann wie ein Admin Projekte und Aufgaben anlegen, bearbeiten und zuweisen. Die Projektzuständigkeit dient der Übersicht.
   - **Betrachter** liest nur.
 
 Durchgesetzt wird das in `firestore.rules`, nicht im Frontend. `src/lib/permissions.ts` spiegelt dieselbe Matrix nur, um Bedienelemente auszublenden, die der Server ohnehin ablehnen würde. Beide Seiten werden gegen dieselben Testfälle geprüft.

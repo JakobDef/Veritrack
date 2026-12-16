@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo } from "react";
 import { useAuth } from "./AuthProvider";
-import { useCollection, useDocument } from "@/hooks/useCollection";
+import { useCollection, useDocument, type Async } from "@/hooks/useCollection";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { bandDoc, memberDoc, membersCol, userDoc } from "@/lib/firebase/paths";
 import { removeBandFromUser } from "@/lib/data/users";
@@ -21,6 +21,8 @@ type BandContextValue = {
   /** The current user's member document in the active band. */
   member: BandMember | null;
   members: BandMember[];
+  membersLoading: boolean;
+  membersError: Async<BandMember[]>["error"];
   loading: boolean;
   /** True once auth and the profile have resolved and the user is in no band. */
   hasNoBand: boolean;
@@ -28,6 +30,8 @@ type BandContextValue = {
     manageBand: boolean;
     manageMembers: boolean;
     createProject: boolean;
+    editProject: boolean;
+    deleteProject: boolean;
     editTask: boolean;
     trackTime: boolean;
     isAdmin: boolean;
@@ -78,7 +82,7 @@ export function BandProvider({ children }: { children: React.ReactNode }) {
     () => (activeBandId ? membersCol(activeBandId) : null),
     [activeBandId],
   );
-  const { data: members } = useCollection(membersQuery);
+  const { data: members, loading: membersLoading, error: membersError } = useCollection(membersQuery);
 
   const loading =
     authLoading || (!!user && profileLoading) || bandLoading || memberLoading;
@@ -92,12 +96,16 @@ export function BandProvider({ children }: { children: React.ReactNode }) {
       band,
       member,
       members,
+      membersLoading,
+      membersError,
       loading,
       hasNoBand: !authLoading && !!user && !profileLoading && bandIds.length === 0,
       can: {
         manageBand: perms.canManageBand(member),
         manageMembers: perms.canManageMembers(member),
         createProject: perms.canCreateProject(member),
+        editProject: perms.canEditProject(member),
+        deleteProject: perms.canDeleteProject(member),
         editTask: perms.canEditTask(member),
         trackTime: perms.canTrackTime(member),
         isAdmin: perms.isAdmin(member),
@@ -112,6 +120,8 @@ export function BandProvider({ children }: { children: React.ReactNode }) {
       band,
       member,
       members,
+      membersLoading,
+      membersError,
       loading,
       authLoading,
       user,

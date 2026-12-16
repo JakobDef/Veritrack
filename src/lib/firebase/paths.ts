@@ -6,6 +6,7 @@ import {
   memberConverter,
   payoutConverter,
   projectConverter,
+  categoryConverter,
   taskConverter,
   timeEntryConverter,
   userConverter,
@@ -32,6 +33,11 @@ export const membersCol = (bandId: string) =>
   collection(db, "bands", bandId, "members").withConverter(memberConverter);
 export const memberDoc = (bandId: string, userId: string) =>
   doc(db, "bands", bandId, "members", userId).withConverter(memberConverter);
+
+export const categoriesCol = (bandId: string) =>
+  collection(db, "bands", bandId, "categories").withConverter(categoryConverter);
+export const categoryDoc = (bandId: string, categoryId: string) =>
+  doc(categoriesCol(bandId), categoryId);
 
 export const projectsCol = (bandId: string) =>
   collection(db, "bands", bandId, "projects").withConverter(projectConverter);
