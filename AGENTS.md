@@ -130,7 +130,7 @@ Veritrack is a band collaboration web app: members and roles, time tracking from
 
 - Next.js 16 (App Router) with React 19 and TypeScript in strict mode (`noUncheckedIndexedAccess` on)
 - Tailwind v4, configured CSS-first: design tokens live in an `@theme` block inside `src/app/globals.css`, there is no `tailwind.config.ts`
-- Firebase Auth and Firestore reads through the client SDK. The separate Node task service in `backend/` validates Firebase ID tokens and uses the Admin SDK for transactional task mutations.
+- Firebase Auth and Firestore through the client SDK. Task writes use Firestore transactions.
 - Recharts 3 for the statistics charts, date-fns for all date maths
 - Vitest for unit tests, `@firebase/rules-unit-testing` for security-rules tests
 - npm as the package manager (there is no pnpm on this machine)
@@ -139,7 +139,7 @@ Veritrack is a band collaboration web app: members and roles, time tracking from
 
 ```
 npm install
-npm run dev:all      # Firebase emulators, Next.js on 3000 and the task service on 8787
+npm run dev:all      # Firebase emulators and Next.js on 3000
 ```
 
 `npm run dev` on its own starts only the web app and cannot reach Firebase. The emulator needs Java on PATH.
@@ -151,9 +151,8 @@ Development runs entirely against the emulators, so no real Firebase credentials
 1. Create the project, add a Web app, and copy its config into `.env.local` (all six `NEXT_PUBLIC_FIREBASE_*` values). `.env.example` documents each one.
 2. Set `NEXT_PUBLIC_USE_EMULATOR=false`. That single flag is what stops the SDK pointing at `127.0.0.1`.
 3. Enable Authentication, Sign-in method, then Google and Email/Password.
-4. Deploy the task service following `backend/README.md` and set `NEXT_PUBLIC_TASK_API_URL` at web build time. Confirm task writes in staging.
-5. `firebase use <project-id>`, then `firebase deploy --only firestore` to publish `firestore.rules` and `firestore.indexes.json`. The emulator does not enforce composite indexes, so a query that works locally can still fail in production if its index was never declared.
-6. Hosting config lives in `firebase.json`. It uses the framework-aware path (`"source": "."`), which is the experimental Next.js integration: try it against a staging project before pointing a domain at it.
+4. `firebase use <project-id>`, then `firebase deploy --only firestore` to publish `firestore.rules` and `firestore.indexes.json`. The emulator does not enforce composite indexes, so a query that works locally can still fail in production if its index was never declared.
+5. Hosting config lives in `firebase.json`. It uses the framework-aware path (`"source": "."`), which is the experimental Next.js integration: try it against a staging project before pointing a domain at it.
 
 ### Verification
 
@@ -170,8 +169,7 @@ See `.docs/rules/verification.md` for the commands and the order to run them. Sh
 | `src/components/ui/` | Design-system primitives, no feature logic |
 | `src/components/timer/` | Dashboard timer, project picker, persistent bar |
 | `src/lib/firebase/` | Client singleton, typed path builders, converters |
-| `src/lib/data/` | Client write helpers, including the task service client |
-| `backend/` | Authenticated task mutations and transaction tests |
+| `src/lib/data/` | Firestore write helpers |
 | `src/lib/` | Pure helpers: time, dates, stats, permissions, money, colors |
 | `src/providers/` | Auth, active band and theme context |
 | `src/hooks/` | `onSnapshot` subscriptions and local storage |

@@ -236,6 +236,105 @@ service cloud.firestore {
         allow delete: if canWrite(bandId);
       }
 
+      function taskWriter(projectId) {
+        return canWrite(bandId) && exists(bandRef(bandId))
+          && (projectId == null ||
+            exists(/databases/$(database)/documents/bands/$(bandId)/projects/$(projectId)));
+      }
+
+      function validTask(data) {
+        return data.title is string && data.title.trim().size() > 0 && data.title.size() <= 250
+          && data.description is string && data.description.size() <= 10000
+          && data.status in ['todo', 'in_progress', 'done']
+          && data.priority in ['low', 'medium', 'high']
+          && (data.get('dueDate', null) == null || data.dueDate is timestamp)
+          && data.assignedTo is list && data.assignedTo.size() <= 100
+          && data.assignedTo.size() == data.assignedTo.toSet().size()
+          && data.get('dependencies', []) is list
+          && data.get('responses', {}) is map
+          && data.get('legacyAssigneeIds', []) is list
+          && data.get('closedAssigneeIds', []) is list
+          && data.assignedTo.hasAll(data.get('responses', {}).keys())
+          && data.assignedTo.hasAll(data.get('legacyAssigneeIds', []))
+          && data.assignedTo.hasAll(data.get('closedAssigneeIds', []));
+      }
+
+      function validSelfAssignment(added, responses, newAssignees) {
+        let uid = request.auth.uid;
+        return added.size() == 0 || (added.hasOnly([uid]) && uid in newAssignees
+          && responses[uid] == {'status': 'accepted', 'reason': ''});
+      }
+
+      function validTaskCreate(projectId) {
+        let data = request.resource.data;
+        return taskWriter(projectId) && validTask(data)
+          && data.keys().hasOnly(['title', 'description', 'status', 'assignedTo',
+            'dueDate', 'priority', 'dependencies', 'responses', 'legacyAssigneeIds',
+            'closedAssigneeIds', 'bandId', 'projectId', 'createdBy', 'createdAt'])
+          && data.bandId == bandId && data.projectId == projectId
+          && data.createdBy == request.auth.uid && data.createdAt is timestamp
+          && data.responses is map && data.get('legacyAssigneeIds', []).size() == 0
+          && (data.status == 'done' || data.get('closedAssigneeIds', []).size() == 0)
+          && validSelfAssignment(data.responses.keys().toSet(), data.responses, data.assignedTo);
+      }
+
+      function validTaskEdit(before, after) {
+        let oldResponses = before.get('responses', {});
+        let responses = after.get('responses', {});
+        let delta = responses.diff(oldResponses);
+        let oldIds = before.assignedTo.toSet();
+        let newIds = after.assignedTo.toSet();
+        let oldLegacy = before.get('legacyAssigneeIds',
+          before.keys().hasAny(['responses']) ? [] : before.assignedTo).toSet();
+        let oldClosed = before.get('closedAssigneeIds', []).toSet();
+        let closed = after.get('closedAssigneeIds', []).toSet();
+        return after.diff(before).affectedKeys().hasOnly(['title', 'description',
+          'status', 'assignedTo', 'dueDate', 'priority', 'dependencies', 'responses',
+          'legacyAssigneeIds', 'closedAssigneeIds'])
+          && delta.changedKeys().size() == 0
+          && delta.removedKeys().hasOnly(oldIds.difference(newIds))
+          && validSelfAssignment(delta.addedKeys(), responses, newIds.difference(oldIds))
+          && (!before.keys().hasAny(['responses']) || after.keys().hasAny(['responses']))
+          && (oldIds == newIds || after.keys().hasAny(['responses']))
+          && after.get('legacyAssigneeIds', []).toSet().hasOnly(oldLegacy.intersection(newIds))
+          && (oldIds == newIds && !before.keys().hasAny(['responses'])
+              && !after.keys().hasAny(['responses'])
+            || after.get('legacyAssigneeIds', []).toSet() == oldLegacy.intersection(newIds))
+          && closed.hasAll(oldClosed.intersection(newIds))
+          && (closed.hasOnly(oldClosed) || (after.status == 'done'
+            && (before.status != 'done' || closed.difference(oldClosed).hasOnly(newIds.difference(oldIds)))));
+      }
+
+      function ownTaskResponse(before, after) {
+        let uid = request.auth.uid;
+        let old = before.get('responses', {});
+        let responses = after.responses;
+        let reply = responses[uid];
+        return after.diff(before).affectedKeys().hasOnly(['responses'])
+          && responses.diff(old).affectedKeys().hasOnly([uid])
+          && before.status != 'done' && uid in before.assignedTo
+          && !(uid in before.get('closedAssigneeIds', []))
+          && !(uid in before.get('legacyAssigneeIds', []))
+          && before.keys().hasAny(['responses'])
+          && old.get(uid, {'status': 'pending'}).status == 'pending'
+          && reply is map && reply.keys().hasOnly(['status', 'reason'])
+          && reply.status in ['accepted', 'declined'] && reply.reason is string
+          && reply.reason.size() <= 1000 && (reply.status == 'declined' || reply.reason == '');
+      }
+
+      function validTaskUpdate(projectId) {
+        return taskWriter(projectId) && validTask(request.resource.data)
+          && (validTaskEdit(resource.data, request.resource.data)
+            || ownTaskResponse(resource.data, request.resource.data));
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isMember(bandId);
+        allow create: if validTaskCreate(null);
+        allow update: if validTaskUpdate(null);
+        allow delete: if taskWriter(null);
+      }
+
       match /projects/{projectId} {
         function validProject() {
           let data = request.resource.data;
@@ -269,7 +368,9 @@ service cloud.firestore {
         // ---- tasks ---------------------------------------------------------
         match /tasks/{taskId} {
           allow read: if isMember(bandId);
-          // Task mutations run through the authenticated task service.
+          allow create: if validTaskCreate(projectId);
+          allow update: if validTaskUpdate(projectId);
+          allow delete: if taskWriter(projectId);
         }
       }
 

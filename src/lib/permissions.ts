@@ -52,7 +52,7 @@ export function canDeleteProject(member: Member): boolean {
   return isAdmin(member);
 }
 
-/** The task service rechecks this writer role inside each mutation transaction. */
+/** Firestore rules require an active writer for client task mutations. */
 export function canEditTask(member: Member): boolean {
   return canWrite(member);
 }

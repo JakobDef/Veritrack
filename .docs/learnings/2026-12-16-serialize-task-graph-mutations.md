@@ -2,6 +2,7 @@
 date: 2026-12-16
 tags: [tasks, firestore, transactions, dependencies]
 severity: medium
+superseded-by: 2026-12-17-client-task-transactions-and-rules.md
 applies-to: [backend/task-workflow.mjs, backend/task-workflow.test.mjs]
 ---
 

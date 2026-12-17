@@ -176,12 +176,15 @@ describe("tasks", () => {
     dueDate: null,
     priority: "medium",
     createdAt: new Date(),
+    createdBy: uid,
+    responses: {},
+    dependencies: [],
     bandId: BAND_ID,
     projectId: PROJECT_ID_1,
   });
 
-  it("requires the task service for creation", async () => {
-    await assertFails(setDoc(taskRef(as(env, MEMBER), "task-new"), newTask(MEMBER)));
+  it("allows an active writer to create a task", async () => {
+    await assertSucceeds(setDoc(taskRef(as(env, MEMBER), "task-new"), newTask(MEMBER)));
   });
 
   it("denies a viewer creating a task", async () => {
@@ -192,13 +195,13 @@ describe("tasks", () => {
     await assertFails(updateDoc(taskRef(as(env, VIEWER)), { status: "done" }));
   });
 
-  it("requires the task service for status changes", async () => {
-    await assertFails(updateDoc(taskRef(as(env, MEMBER)), { status: "in_progress" }));
+  it("allows an active writer to change status", async () => {
+    await assertSucceeds(updateDoc(taskRef(as(env, MEMBER)), { status: "in_progress" }));
   });
 
-  it("denies direct standalone task writes including from admins", async () => {
+  it("allows direct standalone task writes from admins", async () => {
     const ref = doc(as(env, ADMIN), "bands", BAND_ID, "tasks", "standalone");
-    await assertFails(setDoc(ref, { ...newTask(ADMIN), projectId: null }));
+    await assertSucceeds(setDoc(ref, { ...newTask(ADMIN), projectId: null }));
   });
 
   it("reads legacy and standalone tasks only for the queried band", async () => {
