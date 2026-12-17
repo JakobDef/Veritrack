@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, Clock3, FolderKanban, ListTodo, Play, Timer, Trash2 } from "lucide-react";
+import { CalendarDays, Clock3, FolderKanban, Play, Timer, Trash2 } from "lucide-react";
 import { BandStartupStatus } from "@/components/layout/BandStartupStatus";
 import { TimerHero } from "@/components/timer/TimerHero";
 import { TeamActivity } from "@/components/timer/TeamActivity";
@@ -21,16 +21,14 @@ import { useBand } from "@/providers/BandProvider";
 import { useLastProject } from "@/hooks/useLastProject";
 import { useProjects } from "@/hooks/useProjects";
 import { useTimeEntries } from "@/hooks/useTimeEntries";
-import { TaskDependencies, taskHref, useTaskContext } from "@/components/tasks/TaskContext";
-import { taskKey } from "@/lib/taskGraph";
-import { endOfDay } from "date-fns";
+import { DashboardTasks } from "@/components/dashboard/DashboardTasks";
 import { deleteEntry, startTimer } from "@/lib/data/timeEntries";
 import { dayRange, formatDateShort, weekRange } from "@/lib/dates";
 import { formatDuration, formatTimeOfDay } from "@/lib/time";
 import { timeEntryProjectName } from "@/lib/projectLabel";
 import { canEditTimeEntry } from "@/lib/permissions";
 import { roleColorVar } from "@/lib/roleColors";
-import { TASK_PRIORITY_LABELS, type TimeEntry } from "@/types/models";
+import { type TimeEntry } from "@/types/models";
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -87,7 +85,6 @@ function DashboardContent() {
   const [mountedAt] = useState(() => new Date());
   const today = useMemo(() => dayRange(mountedAt), [mountedAt]);
   const thisWeek = useMemo(() => weekRange(mountedAt), [mountedAt]);
-  const nowMs = mountedAt.getTime();
 
   const {
     totalMinutes: todayMinutes,
@@ -116,19 +113,6 @@ function DashboardContent() {
     userId: user?.uid,
     max: 6,
   });
-  const taskContext = useTaskContext(activeBandId);
-  const { loading: tasksLoading, error: tasksError } = taskContext;
-  const myTasks = taskContext.active.filter((task) =>
-    user && task.assignedTo.includes(user.uid) && task.status !== "done" && task.responses[user.uid]?.status !== "declined",
-  );
-  const urgency = { high: 0, medium: 1, low: 2 };
-  myTasks.sort((a, b) => {
-    const left = taskContext.insights.get(taskKey(a.projectId, a.id));
-    const right = taskContext.insights.get(taskKey(b.projectId, b.id));
-    return urgency[left?.priority ?? a.priority] - urgency[right?.priority ?? b.priority] ||
-      (left?.dueDate?.getTime() ?? Infinity) - (right?.dueDate?.getTime() ?? Infinity);
-  });
-
   const activeProjects = projects.filter((project) => project.status === "active").length;
 
   async function restartEntry(entry: TimeEntry) {
@@ -207,71 +191,8 @@ function DashboardContent() {
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader className="flex-row items-center justify-between">
-            <CardTitle>Meine offenen Aufgaben</CardTitle>
-            <div className="flex flex-wrap gap-3 text-xs">
-              {can.editTask ? <Link className="hover:underline" href="/tasks?new=1">Aufgabe anfragen</Link> : null}
-              <Link className="text-muted hover:underline" href="/tasks?mine=1">Alle meine Aufgaben</Link>
-            </div>
-          </CardHeader>
-          <CardBody className="pt-4">
-            {tasksError ? (
-              <p role="alert" className="text-danger text-sm">
-                Die Aufgaben konnten nicht geladen werden.
-              </p>
-            ) : tasksLoading ? (
-              <SkeletonList rows={3} />
-            ) : myTasks.length === 0 ? (
-              <EmptyState
-                compact
-                icon={ListTodo}
-                title="Nichts offen"
-                description="Dir ist gerade keine Aufgabe zugewiesen."
-              />
-            ) : (
-              <ul className="flex flex-col">
-                {myTasks.slice(0, 6).map((task) => {
-                  const project = task.projectId === null ? null : byId.get(task.projectId);
-                  const insight = taskContext.insights.get(taskKey(task.projectId, task.id));
-                  const due = insight?.dueDate ?? task.dueDate;
-                  const overdue = due ? endOfDay(due).getTime() < nowMs : false;
-                  return (
-                    <li key={taskKey(task.projectId, task.id)}>
-                      <Link
-                        href={taskHref(task)}
-                        className="hover:bg-surface-2 -mx-2 flex items-center gap-3 rounded-md px-2 py-2 transition-colors"
-                      >
-                        <span
-                          className="h-8 w-0.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: roleColorVar(project?.color) }}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{task.title}</span>
-                          <span className="text-muted block truncate text-xs">
-                            {project?.name ?? "Ohne Projekt"}
-                          </span>
-                        </span>
-                        {user && task.responses[user.uid]?.status === "pending" ? <Badge tone="warning">Antwort offen</Badge> : null}
-                        {(insight?.priority ?? task.priority) === "high" ? (
-                          <Badge tone="danger">{TASK_PRIORITY_LABELS.high}</Badge>
-                        ) : null}
-                        {due ? (
-                          <Badge tone={overdue ? "warning" : "neutral"}>
-                            {formatDateShort(due)}
-                          </Badge>
-                        ) : null}
-                      </Link>
-                      <TaskDependencies task={task} context={taskContext} />
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </CardBody>
-        </Card>
-
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        {user && activeBandId ? <DashboardTasks bandId={activeBandId} userId={user.uid} /> : null}
         <Card>
           <CardHeader>
             <CardTitle>Gerade live</CardTitle>

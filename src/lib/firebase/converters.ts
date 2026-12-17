@@ -5,6 +5,7 @@ import {
   type QueryDocumentSnapshot,
   type SnapshotOptions,
 } from "firebase/firestore";
+import { taskDateFromDay, taskDayInBand } from "@/lib/taskDates";
 import type {
   Band,
   BandMember,
@@ -199,13 +200,14 @@ export const taskConverter: FirestoreDataConverter<Task> = {
       ? d.assignedTo.filter((v): v is string => typeof v === "string")
       : [];
 
+    const due = toDateOrNull(d.dueDate);
     return {
       id: snap.id,
       title: str(d.title, "Ohne Titel"),
       description: str(d.description),
       status: TASK_STATUSES.includes(d.status) ? (d.status as TaskStatus) : "todo",
       assignedTo,
-      dueDate: toDateOrNull(d.dueDate),
+      dueDate: due ? taskDateFromDay(taskDayInBand(due)) : null,
       priority: TASK_PRIORITIES.includes(d.priority) ? (d.priority as TaskPriority) : "medium",
       createdAt: toDate(d.createdAt),
       bandId: str(d.bandId),

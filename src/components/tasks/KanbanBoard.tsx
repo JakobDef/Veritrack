@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { TaskDependencies, useTaskContext } from "./TaskContext";
+import { useBandTaskToday } from "@/hooks/useBandTaskToday";
 import { taskKey } from "@/lib/taskGraph";
 import { TaskCard } from "./TaskCard";
 import { Button } from "@/components/ui/Button";
@@ -37,12 +38,12 @@ export function KanbanBoard({
   onCreateTask: (status: TaskStatus) => void;
 }) {
   const context = useTaskContext(bandId);
+  const today = useBandTaskToday();
   const { user } = useAuth();
   const { toast, toastError } = useToast();
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<TaskStatus | null>(null);
   const ranked = { high: 0, medium: 1, low: 2 };
-  const [nowMs] = useState(() => Date.now());
 
   async function handleMove(task: Task, status: TaskStatus) {
     if (task.status === status) return;
@@ -139,8 +140,8 @@ export function KanbanBoard({
                   <TaskCard
                     key={taskKey(task.projectId, task.id)}
                     task={task}
+                    today={today}
                     members={members}
-                    nowMs={nowMs}
                     canEdit={canEdit}
                     canTrack={canTrack}
                     dragging={draggingId === taskKey(task.projectId, task.id)}

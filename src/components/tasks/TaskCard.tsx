@@ -3,7 +3,7 @@
 import { CalendarClock, Play } from "lucide-react";
 import { AvatarStack } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
-import { formatDateShort } from "@/lib/dates";
+import { formatTaskDueDate, taskDueDay } from "@/lib/taskDates";
 import { roleColorVar } from "@/lib/roleColors";
 import {
   TASK_PRIORITY_LABELS,
@@ -14,15 +14,14 @@ import {
 } from "@/types/models";
 import { taskKey } from "@/lib/taskGraph";
 import type { TaskInsight } from "@/lib/taskGraph";
-import { endOfDay } from "date-fns";
 import { cn } from "@/lib/cn";
 
 const PRIORITY_TONE = { high: "danger", medium: "neutral", low: "neutral" } as const;
 
 export function TaskCard({
   task,
+  today,
   members,
-  nowMs,
   canEdit,
   canTrack,
   dragging,
@@ -36,8 +35,8 @@ export function TaskCard({
   onDragEnd,
 }: {
   task: Task;
+  today: string;
   members: BandMember[];
-  nowMs: number;
   canEdit: boolean;
   canTrack: boolean;
   dragging?: boolean;
@@ -56,7 +55,7 @@ export function TaskCard({
     .map((m) => ({ name: m.displayName, src: m.photoURL, color: roleColorVar(m.roleColor) }));
 
   const due = insight?.dueDate ?? task.dueDate;
-  const overdue = due !== null && task.status !== "done" && endOfDay(due).getTime() < nowMs;
+  const overdue = due !== null && task.status !== "done" && taskDueDay(due) < today;
   const blocked = (insight?.blockers.length ?? 0) > 0;
   const key = taskKey(task.projectId, task.id);
 
@@ -109,7 +108,7 @@ export function TaskCard({
         {due ? (
           <Badge tone={overdue ? "warning" : "neutral"}>
             <CalendarClock className="size-3" aria-hidden />
-            {formatDateShort(due)}
+            {formatTaskDueDate(due)}
           </Badge>
         ) : null}
         <span className="flex-1" />

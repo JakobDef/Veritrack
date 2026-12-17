@@ -17,7 +17,7 @@ import {
 import { useAuth } from "@/providers/AuthProvider";
 import { TaskDependencies, useTaskContext } from "./TaskContext";
 import { taskKey } from "@/lib/taskGraph";
-import { formatDateInput } from "@/lib/dates";
+import { taskDateFromDay, taskDueDay } from "@/lib/taskDates";
 import { roleColorVar } from "@/lib/roleColors";
 import {
   TASK_PRIORITY_LABELS,
@@ -47,7 +47,7 @@ function draftFrom(task: Task | null, fallbackStatus: TaskStatus): Draft {
     description: task?.description ?? "",
     status: task?.status ?? fallbackStatus,
     priority: task?.priority ?? "medium",
-    dueDate: task?.dueDate ? formatDateInput(task.dueDate) : "",
+    dueDate: task?.dueDate ? taskDueDay(task.dueDate) : "",
     assignedTo: task?.assignedTo ?? [],
     dependencies: task?.dependencies ?? [],
   };
@@ -168,7 +168,7 @@ export function TaskDialog({
         priority: draft.priority,
         assignedTo: draft.assignedTo,
         dependencies: draft.dependencies,
-        dueDate: draft.dueDate ? new Date(`${draft.dueDate}T12:00:00`) : null,
+        dueDate: draft.dueDate ? taskDateFromDay(draft.dueDate) : null,
       };
       if (isEdit) {
         const changes: Partial<TaskInput> = {};

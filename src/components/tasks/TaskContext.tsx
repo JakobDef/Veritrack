@@ -7,7 +7,7 @@ import { useBand } from "@/providers/BandProvider";
 import { useProjects } from "@/hooks/useProjects";
 import { taskInsights, taskKey } from "@/lib/taskGraph";
 import { TASK_PRIORITY_LABELS, type Task } from "@/types/models";
-import { formatDateShort } from "@/lib/dates";
+import { formatTaskDueDate } from "@/lib/taskDates";
 
 export function taskHref(task: Task) {
   return `/tasks?${new URLSearchParams({ band: task.bandId, task: task.id, taskProject: task.projectId ?? "" })}`;
@@ -90,13 +90,13 @@ export function TaskDependencies({
         <p>
           Priorität {TASK_PRIORITY_LABELS[insight.priority]} durch {taskLink(source)}
           {source.dueDate && source !== dueSource
-            ? ` (fällig am ${formatDateShort(source.dueDate)})`
+            ? ` (fällig am ${formatTaskDueDate(source.dueDate)})`
             : ""}
         </p>
       ) : null}
       {dueSource && dueDate ? (
         <p>
-          Früherer Termin durch {taskLink(dueSource)} am {formatDateShort(dueDate)}
+          Früherer Termin durch {taskLink(dueSource)} am {formatTaskDueDate(dueDate)}
         </p>
       ) : null}
     </div>
