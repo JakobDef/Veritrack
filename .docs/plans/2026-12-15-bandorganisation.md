@@ -1,7 +1,7 @@
 ---
 status: in-progress
 created: 2026-12-15
-updated: 2026-12-16
+updated: 2026-12-17
 base: b92c568dd1348a1ce42edfe6ba7513bc5015b6a8
 goal: Veritrack um Projektverantwortung, verbindliche Aufgabenplanung, Anhänge und persönliche Benachrichtigungen erweitern.
 ---
@@ -65,19 +65,19 @@ Der Dashboard-Rahmen erscheint nach der Anmeldung. In der Wartezeit zeigt das Da
 
 ### 2a. Gemeinsame Aufgaben und Anfragen
 
-- [ ] Bandweite Aufgabenansicht mit „Ohne Projekt“, „Meine Aufgaben“ und Projektfilter ergänzen. Projektlose Aufgaben unter `bands/{bandId}/tasks/{taskId}` mit `projectId: null` führen. Bestehende Projektpfade weiter lesen. Pfadtypen, Converter, Abfragen, Regeln und Direktlinks für beide Formen testen. Verwaiste Aufgaben aus gelöschten Projekten separat behandeln.
-- [ ] Eine gemeinsame Aufgabe pro Termin speichern. Der erste gültige Abschluss entfernt sie bei allen aus den offenen Listen und beendet alle ausstehenden Anfragen und Erinnerungen. Gleichzeitige Abschlüsse erzeugen genau ein Ereignis. Test mit zwei Empfängern, davon einer noch ohne Zusage.
-- [ ] Aus Projekt und Dashboard eine Anfrage mit optionalem Projekt, Aufgabe, Nachricht im Beschreibungsfeld, Absender, Empfängern, optionaler Frist und Material erstellen. Im bestehenden Kanban führen. Rückmeldung für den Absender sichtbar machen. Vorschlag für mehrere Empfänger ist gemeinsame Bearbeitung, eigene Ergebnisse wie getrennte Instrumentenspuren bekommen je eine Aufgabe. Selbstzuweisungen gelten als angenommen.
+- [x] Bandweite Aufgabenansicht mit „Ohne Projekt“, „Meine Aufgaben“ und Projektfilter ergänzen. Projektlose Aufgaben unter `bands/{bandId}/tasks/{taskId}` mit `projectId: null` führen. Bestehende Projektpfade weiter lesen. Pfadtypen, Converter, Abfragen, Regeln und Direktlinks für beide Formen testen. Verwaiste Aufgaben aus gelöschten Projekten separat behandeln.
+- [x] Eine gemeinsame Aufgabe pro Termin speichern. Der erste gültige Abschluss entfernt sie bei allen aus den offenen Listen und beendet alle ausstehenden Anfragen und Erinnerungen. Gleichzeitige Abschlüsse erzeugen genau ein Ereignis. Test mit zwei Empfängern, davon einer noch ohne Zusage.
+- [x] Aus Projekt und Dashboard eine Anfrage mit optionalem Projekt, Aufgabe, Nachricht im Beschreibungsfeld, Absender, Empfängern, optionaler Frist und Material erstellen. Im bestehenden Kanban führen. Rückmeldung für den Absender sichtbar machen. Vorschlag für mehrere Empfänger ist gemeinsame Bearbeitung, eigene Ergebnisse wie getrennte Instrumentenspuren bekommen je eine Aufgabe. Selbstzuweisungen gelten als angenommen.
 
-- [ ] Zustände pro zugewiesener Person definieren, mindestens ausstehend und angenommen. Ablehnen mit optionalem Grund als vorgeschlagenen Workflow bestätigen. Mehrere Personen können unabhängig reagieren. Jede Person schreibt ihren eigenen Zustand. Erneutes Zuweisen erzeugt für die betroffene Person eine offene Bestätigung.
+- [x] Zustände pro zugewiesener Person definieren, mindestens ausstehend und angenommen. Ablehnen mit optionalem Grund als vorgeschlagenen Workflow bestätigen. Mehrere Personen können unabhängig reagieren. Jede Person schreibt ihren eigenen Zustand. Erneutes Zuweisen erzeugt für die betroffene Person eine offene Bestätigung.
 
 ### 2b. Abhängigkeiten und Dringlichkeit
 
-- [ ] Voraussetzungen über stabile Aufgabenreferenzen innerhalb derselben Band modellieren. Die Anzeige nennt offene Voraussetzungen und ihr Projekt. Beim Entfernen, Archivieren und Wiederöffnen einer Voraussetzung die Wirkung auf nachgelagerte Aufgaben festlegen. Vorschlag: Wiederöffnen blockiert noch offene Nachfolger, abgeschlossene Aufgaben bleiben historisch abgeschlossen.
-- [ ] Mutationen für Abhängigkeitsstruktur und gebundene Statusübergänge über einen authentifizierten Backend-Workflow mit erneuter Rollenprüfung absichern. Gleichzeitige Kantenänderungen pro Band serialisieren, damit eine Prüfung gegen veraltete Graphdaten keine Schleife zulässt. Direkte Client-Schreibpfade entsprechend begrenzen.
-- [ ] Offene Voraussetzungen erlauben „In Arbeit“ und sperren ausschließlich „Fertig“. Das gilt beim Erstellen, Verschieben und Bearbeiten. Auch laufende Aufgaben zeigen weiter an, wer wem zuarbeitet. Timer und manuelle Zeiteinträge bleiben möglich. Der Blockierstatus steht in Kanban, Aufgabendetail und Dashboard.
-- [ ] Gespeicherte und effektive Priorität getrennt halten. Beispiel: Muss eine Aufgabe mit hoher Priorität bis Freitag fertig werden, erhalten ihre offenen Voraussetzungen dieselbe Dringlichkeit als Hinweis auch über mehrere Ebenen. Die ursprüngliche Priorität und eigene Frist bleiben bearbeitbar. Die Anzeige nennt die auslösende Aufgabe und ihre Frist. Erledigte oder entfernte Folgeaufgaben beeinflussen die berechnete Dringlichkeit nicht mehr.
-- [ ] Tests für persönliche Bestätigungen, Altzuweisungen, bandübergreifende Ablehnung, Selbstbezug, indirekte Zyklen, parallele Änderungen, blockierten Statuswechsel über UI und Schreibzugriff sowie transitive Dringlichkeit ausführen.
+- [x] Voraussetzungen über stabile Aufgabenreferenzen innerhalb derselben Band modellieren. Die Anzeige nennt offene Voraussetzungen und ihr Projekt. Beim Entfernen, Archivieren und Wiederöffnen einer Voraussetzung die Wirkung auf nachgelagerte Aufgaben festlegen. Vorschlag: Wiederöffnen blockiert noch offene Nachfolger, abgeschlossene Aufgaben bleiben historisch abgeschlossen.
+- [x] Mutationen für Abhängigkeitsstruktur und gebundene Statusübergänge über einen authentifizierten Backend-Workflow mit erneuter Rollenprüfung absichern. Gleichzeitige Kantenänderungen pro Band serialisieren, damit eine Prüfung gegen veraltete Graphdaten keine Schleife zulässt. Direkte Client-Schreibpfade entsprechend begrenzen.
+- [x] Offene Voraussetzungen erlauben „In Arbeit“ und sperren ausschließlich „Fertig“. Das gilt beim Erstellen, Verschieben und Bearbeiten. Auch laufende Aufgaben zeigen weiter an, wer wem zuarbeitet. Timer und manuelle Zeiteinträge bleiben möglich. Der Blockierstatus steht in Kanban, Aufgabendetail und Dashboard.
+- [x] Gespeicherte und effektive Priorität getrennt halten. Beispiel: Muss eine Aufgabe mit hoher Priorität bis Freitag fertig werden, erhalten ihre offenen Voraussetzungen dieselbe Dringlichkeit als Hinweis auch über mehrere Ebenen. Die ursprüngliche Priorität und eigene Frist bleiben bearbeitbar. Die Anzeige nennt die auslösende Aufgabe und ihre Frist. Erledigte oder entfernte Folgeaufgaben beeinflussen die berechnete Dringlichkeit nicht mehr.
+- [x] Tests für persönliche Bestätigungen, Altzuweisungen, bandübergreifende Ablehnung, Selbstbezug, indirekte Zyklen, parallele Änderungen, blockierten Statuswechsel über UI und Schreibzugriff sowie transitive Dringlichkeit ausführen.
 
 ### 2c. Wiederkehrende Aufgaben
 
@@ -138,3 +138,5 @@ Bestandsbands können die Funktionen schrittweise nutzen.
 - 2026-12-16 08:50 Phase 1 abgeschlossen. Typecheck, Lint, Build, 124 Unit-Tests, 95 Rules-Tests und Review erfolgreich. Chrome mit Desktop- und emulierter Handyansicht gegen lokale Emulatoren geprüft, einschließlich Bandanlage und Beitritt. Nächster Schritt ist Phase 2a.
 - 2026-12-16 10:06 Phase 1.5 vor Phase 2a eingeplant. Die Anmeldung ist im beobachteten Zustand abgeschlossen. Profil, Band oder Mitgliedschaft stehen noch aus.
 - 2026-12-16 10:12 Phase 1.5 im lokalen Chrome mit Emulatoren geprüft. Beim warmen Reload war die Eingabe nach 93 ms sichtbar und Start nach 158 ms bereit. Mit 6,3 s künstlicher Verzögerung waren es 125 ms und 6510 ms. Entwurf blieb beim Neuversuch erhalten. Profilfehler mit Neuversuch, ungültiger Hinweis, Bandanlage und Wechsel, Kontowechsel, Timer und Navigation erfolgreich geprüft. Die Live-Ursache ist noch offen.
+- 2026-12-16 17:30 Phase 2a und 2b nach Live-Prüfung freigegeben. Ein separater Node-Dienst prüft aktive Schreibrollen und serialisiert Aufgabenmutationen. Mitglieder und Admins schreiben über den Dienst, Betrachter lesen über Firestore. Der Webclient benötigt nur die öffentliche Dienst-URL. Staging-Freigabe vor Veröffentlichung der sperrenden Regeln.
+- 2026-12-17 10:16 Phase 2a und 2b lokal abgeschlossen. Typecheck, Lint, Build sowie 129 Unit-, 97 Rules- und 5 Backend-Tests erfolgreich. Chrome mit zwei Konten geprüft, einschließlich Bandbeitritt, projektloser Anfrage, Rückmeldung, gemeinsamem Abschluss, Materiallink und Abschlusssperre. Aufgaben gelöschter Projekte bleiben als schreibgeschützte Historie sichtbar und beeinflussen keine aktiven Abhängigkeiten. Staging und Live-Rollout brauchen einen Host für den Aufgabendienst. Nächster Implementierungsschritt ist Phase 2c.

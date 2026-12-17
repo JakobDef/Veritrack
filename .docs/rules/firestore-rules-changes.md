@@ -1,6 +1,6 @@
 # Rule: Changing firestore.rules
 
-`firestore.rules` is the ONLY server-side authorization boundary in this app. There is no server SDK and no API route, so anything the rules allow, any signed-in user can do with a console and the client SDK. Treat every edit to it as a security change.
+`firestore.rules` is the server-side authorization boundary for direct Firestore client access. Any signed-in user can perform client operations that the rules grant. The task service uses the Admin SDK, which bypasses those rules. The service verifies Firebase ID tokens and independently validates authorization for task mutations. Treat every rules edit as a security change.
 
 Four things are mandatory for any change to `firestore.rules`:
 

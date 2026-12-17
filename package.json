@@ -13,13 +13,17 @@
     "test": "vitest run tests/unit",
     "test:watch": "vitest tests/unit",
     "test:rules": "firebase emulators:exec --only firestore \"vitest run tests/rules\"",
-    "emu": "firebase emulators:start --only auth,firestore",
-    "dev:all": "concurrently -n emu,next -c magenta,cyan \"npm:emu\" \"npm:dev\""
+    "emu": "firebase emulators:start --project demo-veritrack --only auth,firestore",
+    "dev:all": "concurrently -n emu,next,tasks -c magenta,cyan,yellow \"npm:emu\" \"cross-env NEXT_PUBLIC_USE_EMULATOR=true NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-veritrack NEXT_PUBLIC_TASK_API_URL=http://localhost:8787 npm run dev\" \"npm:dev:task-api\"",
+    "dev:task-api": "cross-env FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 GCLOUD_PROJECT=demo-veritrack node backend/server.mjs",
+    "start:task-api": "node backend/server.mjs",
+    "test:task-api": "node --test backend/*.test.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "firebase": "^12.4.0",
+    "firebase-admin": "^14.7.0",
     "lucide-react": "^0.548.0",
     "next": "16.3.0",
     "react": "19.2.8",

@@ -21,7 +21,9 @@ import { useBand } from "@/providers/BandProvider";
 import { useLastProject } from "@/hooks/useLastProject";
 import { useProjects } from "@/hooks/useProjects";
 import { useTimeEntries } from "@/hooks/useTimeEntries";
-import { useMyOpenTasks } from "@/hooks/useTasks";
+import { TaskDependencies, taskHref, useTaskContext } from "@/components/tasks/TaskContext";
+import { taskKey } from "@/lib/taskGraph";
+import { endOfDay } from "date-fns";
 import { deleteEntry, startTimer } from "@/lib/data/timeEntries";
 import { dayRange, formatDateShort, weekRange } from "@/lib/dates";
 import { formatDuration, formatTimeOfDay } from "@/lib/time";
@@ -114,11 +116,18 @@ function DashboardContent() {
     userId: user?.uid,
     max: 6,
   });
-  const {
-    tasks: myTasks,
-    loading: tasksLoading,
-    error: tasksError,
-  } = useMyOpenTasks(activeBandId, user?.uid ?? null);
+  const taskContext = useTaskContext(activeBandId);
+  const { loading: tasksLoading, error: tasksError } = taskContext;
+  const myTasks = taskContext.active.filter((task) =>
+    user && task.assignedTo.includes(user.uid) && task.status !== "done" && task.responses[user.uid]?.status !== "declined",
+  );
+  const urgency = { high: 0, medium: 1, low: 2 };
+  myTasks.sort((a, b) => {
+    const left = taskContext.insights.get(taskKey(a.projectId, a.id));
+    const right = taskContext.insights.get(taskKey(b.projectId, b.id));
+    return urgency[left?.priority ?? a.priority] - urgency[right?.priority ?? b.priority] ||
+      (left?.dueDate?.getTime() ?? Infinity) - (right?.dueDate?.getTime() ?? Infinity);
+  });
 
   const activeProjects = projects.filter((project) => project.status === "active").length;
 
@@ -202,12 +211,10 @@ function DashboardContent() {
         <Card className="lg:col-span-2">
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>Meine offenen Aufgaben</CardTitle>
-            <Link
-              href="/projects"
-              className="text-muted hover:text-accent text-xs underline-offset-4 hover:underline"
-            >
-              Alle Projekte
-            </Link>
+            <div className="flex flex-wrap gap-3 text-xs">
+              {can.editTask ? <Link className="hover:underline" href="/tasks?new=1">Aufgabe anfragen</Link> : null}
+              <Link className="text-muted hover:underline" href="/tasks?mine=1">Alle meine Aufgaben</Link>
+            </div>
           </CardHeader>
           <CardBody className="pt-4">
             {tasksError ? (
@@ -226,12 +233,14 @@ function DashboardContent() {
             ) : (
               <ul className="flex flex-col">
                 {myTasks.slice(0, 6).map((task) => {
-                  const project = byId.get(task.projectId);
-                  const overdue = task.dueDate ? task.dueDate.getTime() < nowMs : false;
+                  const project = task.projectId === null ? null : byId.get(task.projectId);
+                  const insight = taskContext.insights.get(taskKey(task.projectId, task.id));
+                  const due = insight?.dueDate ?? task.dueDate;
+                  const overdue = due ? endOfDay(due).getTime() < nowMs : false;
                   return (
-                    <li key={task.id}>
+                    <li key={taskKey(task.projectId, task.id)}>
                       <Link
-                        href={`/projects/${task.projectId}`}
+                        href={taskHref(task)}
                         className="hover:bg-surface-2 -mx-2 flex items-center gap-3 rounded-md px-2 py-2 transition-colors"
                       >
                         <span
@@ -241,18 +250,20 @@ function DashboardContent() {
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium">{task.title}</span>
                           <span className="text-muted block truncate text-xs">
-                            {project?.name ?? "Projekt"}
+                            {project?.name ?? "Ohne Projekt"}
                           </span>
                         </span>
-                        {task.priority === "high" ? (
+                        {user && task.responses[user.uid]?.status === "pending" ? <Badge tone="warning">Antwort offen</Badge> : null}
+                        {(insight?.priority ?? task.priority) === "high" ? (
                           <Badge tone="danger">{TASK_PRIORITY_LABELS.high}</Badge>
                         ) : null}
-                        {task.dueDate ? (
+                        {due ? (
                           <Badge tone={overdue ? "warning" : "neutral"}>
-                            {formatDateShort(task.dueDate)}
+                            {formatDateShort(due)}
                           </Badge>
                         ) : null}
                       </Link>
+                      <TaskDependencies task={task} context={taskContext} />
                     </li>
                   );
                 })}

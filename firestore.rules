@@ -269,15 +269,7 @@ service cloud.firestore {
         // ---- tasks ---------------------------------------------------------
         match /tasks/{taskId} {
           allow read: if isMember(bandId);
-          // bandId/projectId are denormalized for the collection-group query;
-          // pinning them here stops a task claiming to belong elsewhere.
-          allow create: if canWrite(bandId)
-            && request.resource.data.bandId == bandId
-            && request.resource.data.projectId == projectId;
-          allow update: if canWrite(bandId)
-            && request.resource.data.bandId == resource.data.bandId
-            && request.resource.data.projectId == resource.data.projectId;
-          allow delete: if canWrite(bandId);
+          // Task mutations run through the authenticated task service.
         }
       }
 

@@ -18,11 +18,12 @@ npm install
 npm run dev:all
 ```
 
-Das startet die Firebase-Emulatoren und den Next.js-Dev-Server zusammen:
+Der lokale Start umfasst die App, den Aufgabendienst und die Firebase-Emulatoren.
 
 | Dienst | Adresse |
 |--------|---------|
 | App | http://localhost:3000 |
+| Aufgabendienst | http://localhost:8787 |
 | Emulator-UI | http://127.0.0.1:4000 |
 | Auth-Emulator | 127.0.0.1:9099 |
 | Firestore-Emulator | 127.0.0.1:8080 |
@@ -35,7 +36,7 @@ Es werden **keine echten Firebase-Zugangsdaten gebraucht.** Die mitgelieferte `.
 
 | Befehl | Zweck |
 |--------|-------|
-| `npm run dev:all` | Emulatoren + Dev-Server (der übliche Weg) |
+| `npm run dev:all` | Emulatoren, Aufgabendienst und Web-App |
 | `npm run dev` | Nur der Dev-Server |
 | `npm run emu` | Nur die Emulatoren |
 | `npm run build` | Produktions-Build |
@@ -53,16 +54,21 @@ Es werden **keine echten Firebase-Zugangsdaten gebraucht.** Die mitgelieferte `.
 2. Die sechs Werte aus der App-Konfiguration in `.env.local` eintragen (siehe `.env.example`).
 3. `NEXT_PUBLIC_USE_EMULATOR=false` setzen.
 4. Unter Authentication → Sign-in method **Google** und **E-Mail/Passwort** aktivieren.
-5. Rules und Indizes deployen:
+5. Den Aufgabendienst im Zielprojekt einrichten und seine HTTPS-Adresse beim Build der Web-App als `NEXT_PUBLIC_TASK_API_URL` setzen. Zuerst Bandzugriff, Zuweisung und Abschluss in Staging testen. Die neuen Regeln sperren direkte Aufgabenänderungen auch für ältere App-Versionen. Siehe [Betrieb des Aufgabendienstes](backend/README.md).
+6. Die zum neuen Client gehörenden Regeln und Indizes veröffentlichen.
 
    ```bash
    firebase use <projekt-id>
    firebase deploy --only firestore
    ```
 
-Schritt 5 ist nicht optional. Der Emulator erzwingt keine zusammengesetzten Indizes, deshalb funktionieren Abfragen lokal, die gegen ein echtes Projekt ohne den passenden Index fehlschlagen.
+Firebase Hosting nutzt die Framework-Integration in `firebase.json`. Der Aufgabendienst läuft separat. Der Firestore-Emulator erzwingt keine zusammengesetzten Indizes. Prüfe deshalb die Aufgabenliste auch im Staging-Projekt.
 
-Hosting ist in `firebase.json` vorbereitet, aber bewusst nie deployed worden. Es nutzt die Framework-Integration von Firebase Hosting, die für Next.js noch experimentell ist: erst gegen ein Staging-Projekt testen.
+## Gemeinsame Aufgaben
+
+Unter **Aufgaben** kannst du Aufgaben für die ganze Band oder für ein Projekt anlegen und nach Projekt oder eigener Zuweisung filtern. Die Beschreibung enthält die Nachricht und bei Bedarf einen Materiallink. Wer eine Anfrage erhält, kann sie annehmen oder mit einem Grund ablehnen. Bei einer gemeinsamen Aufgabe genügt ein Abschluss für alle.
+
+Voraussetzungen können aus anderen Projekten derselben Band stammen. Eine blockierte Aufgabe lässt sich beginnen. Für den Abschluss müssen ihre offenen Voraussetzungen erledigt sein. Die höchste Priorität und die früheste Frist offener Folgeaufgaben zeigen, welche Arbeit zuerst gebraucht wird.
 
 ## Rollen und Berechtigungen
 
@@ -74,7 +80,7 @@ Zwei getrennte Konzepte, die absichtlich nichts miteinander zu tun haben:
   - **Mitglied** erfasst eigene Zeit, verwaltet Kategorien und kann wie ein Admin Projekte und Aufgaben anlegen, bearbeiten und zuweisen. Die Projektzuständigkeit dient der Übersicht.
   - **Betrachter** liest nur.
 
-Durchgesetzt wird das in `firestore.rules`, nicht im Frontend. `src/lib/permissions.ts` spiegelt dieselbe Matrix nur, um Bedienelemente auszublenden, die der Server ohnehin ablehnen würde. Beide Seiten werden gegen dieselben Testfälle geprüft.
+Firestore-Regeln schützen die Banddaten. Der Aufgabendienst prüft bei jedem Schreibvorgang die Firebase-Anmeldung, die aktuelle Bandrolle und die betroffenen Aufgaben. `src/lib/permissions.ts` steuert die dazugehörigen Bedienelemente.
 
 ## Beitreten
 

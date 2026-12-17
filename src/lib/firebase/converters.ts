@@ -18,6 +18,8 @@ import type {
   Task,
   TaskPriority,
   TaskStatus,
+  TaskResponse,
+  TaskReference,
   TimeEntry,
   UserProfile,
 } from "@/types/models";
@@ -75,7 +77,9 @@ export const userConverter: FirestoreDataConverter<UserProfile> = {
       email: str(d.email),
       photoURL: strOrNull(d.photoURL),
       createdAt: toDate(d.createdAt),
-      bandIds: Array.isArray(d.bandIds) ? d.bandIds.filter((v): v is string => typeof v === "string") : [],
+      bandIds: Array.isArray(d.bandIds)
+        ? d.bandIds.filter((v): v is string => typeof v === "string")
+        : [],
     };
   },
 };
@@ -170,7 +174,29 @@ export const taskConverter: FirestoreDataConverter<Task> = {
       priority: TASK_PRIORITIES.includes(d.priority) ? (d.priority as TaskPriority) : "medium",
       createdAt: toDate(d.createdAt),
       bandId: str(d.bandId),
-      projectId: str(d.projectId),
+      projectId: strOrNull(d.projectId),
+      createdBy: strOrNull(d.createdBy),
+      responses: Object.fromEntries(
+        Object.entries(d.responses ?? {}).filter((pair): pair is [string, TaskResponse] => {
+          const value = pair[1];
+          return (
+            typeof value === "object" &&
+            value !== null &&
+            "status" in value &&
+            ["pending", "accepted", "declined", "closed"].includes(String(value.status)) &&
+            "reason" in value &&
+            typeof value.reason === "string"
+          );
+        }),
+      ),
+      dependencies: Array.isArray(d.dependencies)
+        ? d.dependencies.filter(
+            (ref): ref is TaskReference =>
+              ref &&
+              typeof ref.taskId === "string" &&
+              (ref.projectId === null || typeof ref.projectId === "string"),
+          )
+        : [],
     };
   },
 };

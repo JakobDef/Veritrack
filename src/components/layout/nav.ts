@@ -1,4 +1,4 @@
-import { BarChart3, CalendarRange, Clock, FolderKanban, LayoutDashboard, Settings, UserRound, Users, Wallet } from "lucide-react";
+import { BarChart3, CalendarRange, Clock, FolderKanban, LayoutDashboard, ListTodo, Settings, UserRound, Users, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 export type NavItem = {
@@ -15,6 +15,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/projects", label: "Projekte", icon: FolderKanban, primary: true },
   { href: "/time", label: "Zeiten", icon: Clock, primary: true },
   { href: "/timetable", label: "Timetable", icon: CalendarRange, primary: true },
+  { href: "/tasks", label: "Aufgaben", icon: ListTodo },
   { href: "/stats", label: "Statistik", icon: BarChart3 },
   { href: "/payout", label: "Abrechnung", icon: Wallet, adminOnly: true },
   { href: "/members", label: "Mitglieder", icon: Users },

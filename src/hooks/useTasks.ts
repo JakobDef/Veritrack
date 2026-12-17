@@ -12,9 +12,7 @@ const PRIORITY_RANK = { high: 0, medium: 1, low: 2 } as const;
 export function useTasks(bandId: string | null, projectId: string | null) {
   const q = useMemo(
     () =>
-      bandId && projectId
-        ? query(tasksCol(bandId, projectId), orderBy("createdAt", "desc"))
-        : null,
+      bandId && projectId ? query(tasksCol(bandId, projectId), orderBy("createdAt", "desc")) : null,
     [bandId, projectId],
   );
 
@@ -49,40 +47,12 @@ export function useTasks(bandId: string | null, projectId: string | null) {
   return { tasks: data, byStatus, counts, loading, error };
 }
 
-/**
- * Open tasks assigned to the current user across every project in the band.
- *
- * Uses a collection-group query, which is why tasks carry a denormalized
- * `bandId`: without it the query would span every band in the database. Status
- * is filtered client-side because combining array-contains with an inequality
- * on another field needs a second index for no real benefit at this scale.
- */
-export function useMyOpenTasks(bandId: string | null, userId: string | null) {
+/** Includes standalone tasks and surviving task documents of removed projects. */
+export function useBandTasks(bandId: string | null) {
   const q = useMemo(
-    () =>
-      bandId && userId
-        ? query(
-            allTasksGroup(),
-            where("bandId", "==", bandId),
-            where("assignedTo", "array-contains", userId),
-          )
-        : null,
-    [bandId, userId],
+    () => (bandId ? query(allTasksGroup(), where("bandId", "==", bandId)) : null),
+    [bandId],
   );
-
-  const { data, loading, error } = useCollection(q);
-
-  const tasks = useMemo(
-    () =>
-      data
-        .filter((task) => task.status !== "done")
-        .sort((a, b) => {
-          const byPriority = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
-          if (byPriority !== 0) return byPriority;
-          return (a.dueDate?.getTime() ?? Infinity) - (b.dueDate?.getTime() ?? Infinity);
-        }),
-    [data],
-  );
-
+  const { data: tasks, loading, error } = useCollection(q);
   return { tasks, loading, error };
 }

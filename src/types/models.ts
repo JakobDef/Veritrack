@@ -85,6 +85,10 @@ export type Project = {
   ownerId: string | null;
 };
 
+export type TaskReference = { projectId: string | null; taskId: string };
+
+export type TaskResponse = { status: "pending" | "accepted" | "declined" | "closed"; reason: string };
+
 export type Task = {
   id: string;
   title: string;
@@ -95,7 +99,10 @@ export type Task = {
   priority: TaskPriority;
   createdAt: Date;
   bandId: string;
-  projectId: string;
+  projectId: string | null;
+  createdBy: string | null;
+  responses: Record<string, TaskResponse>;
+  dependencies: TaskReference[];
 };
 
 export type TimeEntry = {

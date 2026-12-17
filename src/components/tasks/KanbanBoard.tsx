@@ -2,18 +2,25 @@
 
 import { useState } from "react";
 import { Plus } from "lucide-react";
+import { TaskDependencies, useTaskContext } from "./TaskContext";
+import { taskKey } from "@/lib/taskGraph";
 import { TaskCard } from "./TaskCard";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { moveTask } from "@/lib/data/tasks";
 import { startTimer } from "@/lib/data/timeEntries";
 import { useAuth } from "@/providers/AuthProvider";
-import { TASK_STATUS_LABELS, TASK_STATUS_ORDER, type BandMember, type Task, type TaskStatus } from "@/types/models";
+import {
+  TASK_STATUS_LABELS,
+  TASK_STATUS_ORDER,
+  type BandMember,
+  type Task,
+  type TaskStatus,
+} from "@/types/models";
 import { cn } from "@/lib/cn";
 
 export function KanbanBoard({
   bandId,
-  projectId,
   byStatus,
   members,
   canEdit,
@@ -22,7 +29,6 @@ export function KanbanBoard({
   onCreateTask,
 }: {
   bandId: string;
-  projectId: string;
   byStatus: Record<TaskStatus, Task[]>;
   members: BandMember[];
   canEdit: boolean;
@@ -30,16 +36,25 @@ export function KanbanBoard({
   onOpenTask: (task: Task) => void;
   onCreateTask: (status: TaskStatus) => void;
 }) {
+  const context = useTaskContext(bandId);
   const { user } = useAuth();
   const { toast, toastError } = useToast();
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<TaskStatus | null>(null);
+  const ranked = { high: 0, medium: 1, low: 2 };
   const [nowMs] = useState(() => Date.now());
 
   async function handleMove(task: Task, status: TaskStatus) {
     if (task.status === status) return;
+    if (
+      status === "done" &&
+      context.insights.get(taskKey(task.projectId, task.id))?.blockers.length
+    ) {
+      toast("Erledige zuerst die offenen Voraussetzungen.", "error");
+      return;
+    }
     try {
-      await moveTask(bandId, projectId, task.id, status);
+      await moveTask(bandId, task.projectId, task.id, status);
     } catch (err) {
       toastError(err, "Die Aufgabe konnte nicht verschoben werden.");
     }
@@ -49,7 +64,7 @@ export function KanbanBoard({
     if (!user) return;
     try {
       await startTimer(bandId, user.uid, {
-        projectId,
+        projectId: task.projectId,
         taskId: task.id,
         description: task.title,
       });
@@ -64,7 +79,14 @@ export function KanbanBoard({
     // whole point of a board, and stacking them loses the comparison.
     <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
       {TASK_STATUS_ORDER.map((status) => {
-        const tasks = byStatus[status];
+        const tasks = [...byStatus[status]].sort((a, b) => {
+          const left = context.insights.get(taskKey(a.projectId, a.id));
+          const right = context.insights.get(taskKey(b.projectId, b.id));
+          return (
+            ranked[left?.priority ?? a.priority] - ranked[right?.priority ?? b.priority] ||
+            (left?.dueDate?.getTime() ?? Infinity) - (right?.dueDate?.getTime() ?? Infinity)
+          );
+        });
         const isTarget = dropTarget === status && draggingId !== null;
         return (
           <section
@@ -80,7 +102,9 @@ export function KanbanBoard({
               e.preventDefault();
               setDropTarget(null);
               const taskId = e.dataTransfer.getData("text/plain");
-              const task = TASK_STATUS_ORDER.flatMap((s) => byStatus[s]).find((t) => t.id === taskId);
+              const task = TASK_STATUS_ORDER.flatMap((s) => byStatus[s]).find(
+                (t) => taskKey(t.projectId, t.id) === taskId,
+              );
               if (task) void handleMove(task, status);
             }}
             className={cn(
@@ -113,17 +137,20 @@ export function KanbanBoard({
               ) : (
                 tasks.map((task) => (
                   <TaskCard
-                    key={task.id}
+                    key={taskKey(task.projectId, task.id)}
                     task={task}
                     members={members}
                     nowMs={nowMs}
                     canEdit={canEdit}
                     canTrack={canTrack}
-                    dragging={draggingId === task.id}
+                    dragging={draggingId === taskKey(task.projectId, task.id)}
+                    insight={context.insights.get(taskKey(task.projectId, task.id))}
+                    dependencies={<TaskDependencies task={task} context={context} />}
+                    pendingResponse={!!user && task.responses[user.uid]?.status === "pending"}
                     onOpen={() => onOpenTask(task)}
                     onStartTimer={() => void handleStartTimer(task)}
                     onMove={(next) => void handleMove(task, next)}
-                    onDragStart={() => setDraggingId(task.id)}
+                    onDragStart={() => setDraggingId(taskKey(task.projectId, task.id))}
                     onDragEnd={() => {
                       setDraggingId(null);
                       setDropTarget(null);

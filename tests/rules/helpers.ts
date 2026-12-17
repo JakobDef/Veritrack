@@ -24,12 +24,13 @@ export const ENTRY_OF_MEMBER = "entry-member";
 export const ENTRY_OF_ADMIN = "entry-admin";
 
 export async function createTestEnv(): Promise<RulesTestEnvironment> {
+  const [host = "127.0.0.1", port = "8080"] = (process.env.FIRESTORE_EMULATOR_HOST ?? "").split(":").filter(Boolean);
   return initializeTestEnvironment({
     projectId: PROJECT_ID,
     firestore: {
       rules: readFileSync(resolve(process.cwd(), "firestore.rules"), "utf8"),
-      host: "127.0.0.1",
-      port: 8080,
+      host,
+      port: Number(port),
     },
   });
 }
