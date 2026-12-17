@@ -5,6 +5,7 @@ import {
   type QueryDocumentSnapshot,
   type SnapshotOptions,
 } from "firebase/firestore";
+import { taskDateFromDay, taskDayInBand } from "@/lib/taskDates";
 import type {
   Band,
   BandMember,
@@ -18,6 +19,8 @@ import type {
   Task,
   TaskPriority,
   TaskStatus,
+  TaskResponse,
+  TaskReference,
   TimeEntry,
   UserProfile,
 } from "@/types/models";
@@ -75,7 +78,9 @@ export const userConverter: FirestoreDataConverter<UserProfile> = {
       email: str(d.email),
       photoURL: strOrNull(d.photoURL),
       createdAt: toDate(d.createdAt),
-      bandIds: Array.isArray(d.bandIds) ? d.bandIds.filter((v): v is string => typeof v === "string") : [],
+      bandIds: Array.isArray(d.bandIds)
+        ? d.bandIds.filter((v): v is string => typeof v === "string")
+        : [],
     };
   },
 };
@@ -154,23 +159,69 @@ export const projectConverter: FirestoreDataConverter<Project> = {
 const TASK_STATUSES: TaskStatus[] = ["todo", "in_progress", "done"];
 const TASK_PRIORITIES: TaskPriority[] = ["low", "medium", "high"];
 
+function taskResponses(d: DocumentData, assignedTo: string[]): Record<string, TaskResponse> {
+  const responses = new Map(
+    Object.entries(d.responses ?? {}).filter((pair): pair is [string, TaskResponse] => {
+      const value = pair[1];
+      return (
+        typeof value === "object" &&
+        value !== null &&
+        "status" in value &&
+        ["pending", "accepted", "declined", "closed"].includes(String(value.status)) &&
+        "reason" in value &&
+        typeof value.reason === "string"
+      );
+    }),
+  );
+  if (d.responses == null) return Object.fromEntries(responses);
+  const legacy = new Set(Array.isArray(d.legacyAssigneeIds) ? d.legacyAssigneeIds : []);
+  const closed = new Set(Array.isArray(d.closedAssigneeIds) ? d.closedAssigneeIds : []);
+  return Object.fromEntries(
+    assignedTo.map((uid) => {
+      const response = responses.get(uid) ?? {
+        status: legacy.has(uid) ? "accepted" : "pending",
+        reason: "",
+      };
+      return [
+        uid,
+        response.status === "pending" && (d.status === "done" || closed.has(uid))
+          ? { status: "closed", reason: "" }
+          : response,
+      ];
+    }),
+  );
+}
+
 export const taskConverter: FirestoreDataConverter<Task> = {
   toFirestore: stripId,
   fromFirestore(snap: QueryDocumentSnapshot, options?: SnapshotOptions): Task {
     const d = snap.data(options);
+    const assignedTo = Array.isArray(d.assignedTo)
+      ? d.assignedTo.filter((v): v is string => typeof v === "string")
+      : [];
+
+    const due = toDateOrNull(d.dueDate);
     return {
       id: snap.id,
       title: str(d.title, "Ohne Titel"),
       description: str(d.description),
       status: TASK_STATUSES.includes(d.status) ? (d.status as TaskStatus) : "todo",
-      assignedTo: Array.isArray(d.assignedTo)
-        ? d.assignedTo.filter((v): v is string => typeof v === "string")
-        : [],
-      dueDate: toDateOrNull(d.dueDate),
+      assignedTo,
+      dueDate: due ? taskDateFromDay(taskDayInBand(due)) : null,
       priority: TASK_PRIORITIES.includes(d.priority) ? (d.priority as TaskPriority) : "medium",
       createdAt: toDate(d.createdAt),
       bandId: str(d.bandId),
-      projectId: str(d.projectId),
+      projectId: strOrNull(d.projectId),
+      createdBy: strOrNull(d.createdBy),
+      responses: taskResponses(d, assignedTo),
+      dependencies: Array.isArray(d.dependencies)
+        ? d.dependencies.filter(
+            (ref): ref is TaskReference =>
+              ref &&
+              typeof ref.taskId === "string" &&
+              (ref.projectId === null || typeof ref.projectId === "string"),
+          )
+        : [],
     };
   },
 };

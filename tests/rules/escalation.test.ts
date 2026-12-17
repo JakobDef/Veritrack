@@ -8,6 +8,7 @@ import {
   INVITE_CODE,
   MEMBER,
   PROJECT_ID_1,
+  TASK_ID_1,
   VIEWER,
   as,
   createTestEnv,
@@ -339,5 +340,59 @@ describe("shared project management", () => {
       categoryId: category.id,
     });
     await assertSucceeds(updateDoc(adminProject, { ownerId: ADMIN, categoryId: null }));
+  });
+});
+
+describe("personal task responses", () => {
+  const ref = (uid: string) => doc(as(env, uid), "bands", BAND_ID, "tasks", "personal");
+  const task = {
+    title: "Aufgabe", description: "", status: "todo", priority: "medium",
+    assignedTo: [MEMBER], responses: {}, bandId: BAND_ID, projectId: null,
+    dependencies: [], dueDate: null, createdAt: new Date(), createdBy: ADMIN,
+  };
+  const accepted = { status: "accepted", reason: "" };
+
+  it("prevents forging consent on creation or by removing and re-adding a recipient", async () => {
+    await assertFails(setDoc(ref(ADMIN), { ...task, responses: { [MEMBER]: accepted } }));
+    await assertSucceeds(setDoc(ref(ADMIN), task));
+    await assertFails(updateDoc(ref(ADMIN), { responses: { [MEMBER]: accepted } }));
+    await assertSucceeds(updateDoc(ref(MEMBER), { responses: { [MEMBER]: accepted } }));
+    await assertFails(updateDoc(ref(ADMIN), { responses: { [MEMBER]: { status: "declined", reason: "fake" } } }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { assignedTo: [], responses: {} }));
+    await assertFails(updateDoc(ref(ADMIN), { assignedTo: [MEMBER], responses: { [MEMBER]: accepted } }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { assignedTo: [MEMBER], responses: {} }));
+    await assertSucceeds(updateDoc(ref(MEMBER), { responses: { [MEMBER]: { status: "declined", reason: "Keine Zeit" } } }));
+  });
+
+  it("retains old implicit consent only for continuously assigned legacy recipients", async () => {
+    const legacy = doc(as(env, ADMIN), "bands", BAND_ID, "projects", PROJECT_ID_1, "tasks", TASK_ID_1);
+    await assertFails(updateDoc(legacy, {
+      assignedTo: [MEMBER, ADMIN], responses: {}, legacyAssigneeIds: [MEMBER, ADMIN],
+    }));
+    await assertSucceeds(updateDoc(legacy, {
+      assignedTo: [MEMBER, ADMIN], responses: { [ADMIN]: accepted }, legacyAssigneeIds: [MEMBER],
+    }));
+    await assertSucceeds(updateDoc(legacy, {
+      assignedTo: [ADMIN], legacyAssigneeIds: [],
+    }));
+    await assertFails(updateDoc(legacy, {
+      assignedTo: [MEMBER, ADMIN], legacyAssigneeIds: [MEMBER],
+    }));
+  });
+
+  it("closes a newly assigned recipient on an already completed task", async () => {
+    await assertSucceeds(setDoc(ref(ADMIN), { ...task, assignedTo: [], status: "done" }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { assignedTo: [MEMBER], closedAssigneeIds: [MEMBER] }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { status: "todo" }));
+    await assertFails(updateDoc(ref(MEMBER), { responses: { [MEMBER]: accepted } }));
+  });
+
+  it("prevents answering a closed assignment after reopening the task", async () => {
+    await assertSucceeds(setDoc(ref(ADMIN), task));
+    await assertFails(updateDoc(ref(ADMIN), { closedAssigneeIds: [MEMBER] }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { status: "done", closedAssigneeIds: [MEMBER] }));
+    await assertFails(updateDoc(ref(ADMIN), { status: "todo", closedAssigneeIds: [] }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { status: "todo" }));
+    await assertFails(updateDoc(ref(MEMBER), { responses: { [MEMBER]: accepted } }));
   });
 });

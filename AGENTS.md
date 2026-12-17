@@ -130,7 +130,7 @@ Veritrack is a band collaboration web app: members and roles, time tracking from
 
 - Next.js 16 (App Router) with React 19 and TypeScript in strict mode (`noUncheckedIndexedAccess` on)
 - Tailwind v4, configured CSS-first: design tokens live in an `@theme` block inside `src/app/globals.css`, there is no `tailwind.config.ts`
-- Firebase Auth + Firestore through the client SDK only; no server SDK, no API routes
+- Firebase Auth and Firestore through the client SDK. Task writes use Firestore transactions.
 - Recharts 3 for the statistics charts, date-fns for all date maths
 - Vitest for unit tests, `@firebase/rules-unit-testing` for security-rules tests
 - npm as the package manager (there is no pnpm on this machine)
@@ -139,7 +139,7 @@ Veritrack is a band collaboration web app: members and roles, time tracking from
 
 ```
 npm install
-npm run dev:all      # Firebase emulators (auth 9099, firestore 8080, UI 4000) plus Next.js on 3000
+npm run dev:all      # Firebase emulators and Next.js on 3000
 ```
 
 `npm run dev` on its own starts only the web app and cannot reach Firebase. The emulator needs Java on PATH.
@@ -152,7 +152,7 @@ Development runs entirely against the emulators, so no real Firebase credentials
 2. Set `NEXT_PUBLIC_USE_EMULATOR=false`. That single flag is what stops the SDK pointing at `127.0.0.1`.
 3. Enable Authentication, Sign-in method, then Google and Email/Password.
 4. `firebase use <project-id>`, then `firebase deploy --only firestore` to publish `firestore.rules` and `firestore.indexes.json`. The emulator does not enforce composite indexes, so a query that works locally can still fail in production if its index was never declared.
-5. Hosting config exists in `firebase.json` but has deliberately never been deployed. It uses the framework-aware path (`"source": "."`), which is the experimental Next.js integration: try it against a staging project before pointing a domain at it.
+5. Hosting config lives in `firebase.json`. It uses the framework-aware path (`"source": "."`), which is the experimental Next.js integration: try it against a staging project before pointing a domain at it.
 
 ### Verification
 
@@ -169,7 +169,7 @@ See `.docs/rules/verification.md` for the commands and the order to run them. Sh
 | `src/components/ui/` | Design-system primitives, no feature logic |
 | `src/components/timer/` | Dashboard timer, project picker, persistent bar |
 | `src/lib/firebase/` | Client singleton, typed path builders, converters |
-| `src/lib/data/` | All Firestore writes, one module per collection |
+| `src/lib/data/` | Firestore write helpers |
 | `src/lib/` | Pure helpers: time, dates, stats, permissions, money, colors |
 | `src/providers/` | Auth, active band and theme context |
 | `src/hooks/` | `onSnapshot` subscriptions and local storage |
@@ -183,7 +183,7 @@ See `.docs/rules/verification.md` for the commands and the order to run them. Sh
 - **The two role concepts never merge.** `role` is functional and cosmetic ("Gitarre"); `permissionRole` is `admin | member | viewer` and is the only thing that grants rights. Separate fields, separate UI controls, separate update functions in `src/lib/data/members.ts`.
 - **Memoize every Firestore query** before it reaches `useCollection`. It compares with `queryEqual`, but an unmemoized inline query still churns the memo on every render.
 - **No raw hex or Tailwind palette colors in components.** Add a token to `globals.css` instead. The `role-1..8` slot order is validated for colour-vision separation between neighbouring slots, so re-run the palette validator before reordering or restyling it.
-- **Dates are local-time throughout.** Firestore Timestamps are UTC instants; the calendar and every per-day total bucket by the viewer's local day via `src/lib/dates.ts`. An entry crossing midnight belongs entirely to its start day. Never build a wall-clock instant with `new Date("YYYY-MM-DDTHH:mm")`: missing offset is UTC in some engines and local in others. Use `new Date(year, monthIndex, day, hours, minutes)` or `combineLocalDateTime` / `fromDateTimeLocalValue` in `src/lib/time.ts`. `T12:00:00` is only the date-only noon trick for due dates.
+- **Time entry and calendar buckets use viewer-local time.** Firestore Timestamps are UTC instants; the calendar and every per-day total bucket by the viewer's local day via `src/lib/dates.ts`. An entry crossing midnight belongs entirely to its start day. Never build a wall-clock instant with `new Date("YYYY-MM-DDTHH:mm")`: missing offset is UTC in some engines and local in others. Use `new Date(year, monthIndex, day, hours, minutes)` or `combineLocalDateTime` / `fromDateTimeLocalValue` in `src/lib/time.ts`. Project due dates use local noon. Task deadlines use the Europe/Vienna calendar and noon UTC storage via `src/lib/taskDates.ts`. Legacy task timestamps are interpreted in the band calendar.
 - **Time entries may have `projectId: null` (unassigned).** Description must be trimmed non-empty on start, manual create, and description updates. Enforcement is `entryDescriptionError` in the UI and the write path, not in `firestore.rules`. Null is not a deleted project: display via `timeEntryProjectName` ("Ohne Projekt" vs "Gelöschtes Projekt"); stats keep those buckets apart. Last-project memory persists none as `UNASSIGNED_PROJECT_KEY` (removing the key means not remembered).
 - **Time entries may have `payoutId: null` (unpaid).** Missing field and null are both unpaid; converters map missing to null. Members can update own unpaid entries, so `payoutId` is pinned in rules (create must be null; admin stamp is `hasOnly(['payoutId'])` on a completed entry). Once set they are frozen, including for admin. Open totals use the current `Band.hourlyRateCents` (integer euro-cents via `src/lib/money.ts`; 0 means unset). History lives at `bands/{id}/payouts` with snapshotted `minutes` / `hourlyRateCents` / `amountCents` and is never recomputed from the live rate. Filter unpaid completed entries in memory; do not query `where("payoutId", "==", null)` (old docs without the field would not match).
 - **`NavItem.adminOnly` is consumed.** Sidebar and MobileNav both skip those items unless `can.isAdmin`. The page still redirects non-admins. Setting the flag without both filters is not a hide.

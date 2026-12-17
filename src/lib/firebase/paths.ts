@@ -44,10 +44,13 @@ export const projectsCol = (bandId: string) =>
 export const projectDoc = (bandId: string, projectId: string) =>
   doc(db, "bands", bandId, "projects", projectId).withConverter(projectConverter);
 
-export const tasksCol = (bandId: string, projectId: string) =>
-  collection(db, "bands", bandId, "projects", projectId, "tasks").withConverter(taskConverter);
-export const taskDoc = (bandId: string, projectId: string, taskId: string) =>
-  doc(db, "bands", bandId, "projects", projectId, "tasks", taskId).withConverter(taskConverter);
+export const tasksCol = (bandId: string, projectId: string | null) =>
+  (projectId === null
+    ? collection(db, "bands", bandId, "tasks")
+    : collection(db, "bands", bandId, "projects", projectId, "tasks")
+  ).withConverter(taskConverter);
+export const taskDoc = (bandId: string, projectId: string | null, taskId: string) =>
+  doc(tasksCol(bandId, projectId), taskId);
 
 /** Spans every project in every band; always filter by `bandId`. */
 export const allTasksGroup = () => collectionGroup(db, "tasks").withConverter(taskConverter);

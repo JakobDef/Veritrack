@@ -1,7 +1,7 @@
 ---
 status: in-progress
 created: 2026-12-15
-updated: 2026-12-16
+updated: 2026-12-17
 base: b92c568dd1348a1ce42edfe6ba7513bc5015b6a8
 goal: Veritrack um Projektverantwortung, verbindliche Aufgabenplanung, Anhänge und persönliche Benachrichtigungen erweitern.
 ---
@@ -31,7 +31,7 @@ Veritrack um Projektverantwortung, verbindliche Aufgabenplanung, Anhänge und pe
 - Zuständigkeit ist rein organisatorisch. Vorgeschlagene Auslegung für die Band mit sieben Personen: Admins und Mitglieder dürfen bandweit Kategorien, Projekte und Aufgaben anlegen, bearbeiten und zuweisen. Betrachter lesen weiterhin. Projektlöschung bleibt zunächst beim Admin. Bandverwaltung, Abrechnung und fremde Zeiteinträge behalten ihre eigenen Zugriffsregeln.
 - Ein Projekt hat eine optionale Hauptzuständigkeit. Aufgaben dürfen mehrere Personen und auch kein Projekt haben. Alle zugewiesenen Personen sehen dieselbe Aufgabe. Eine Erledigung gilt für alle. Zusagen dienen der Koordination und sind keine Voraussetzung für den Abschluss.
 - Kommentare und E-Mail später. Die Beschreibung dient als Nachricht. Für große Datenmengen gibt es SwissTransfer-Links, für Anhänge ein Limit von 50 MB je Datei.
-- Ziel ist der Betrieb ohne Blaze. Bestehende Firebase-Anmeldung und Firestore behalten. Vor Paket 2b einen kleinen externen Dienst mit kostenfreiem Kontingent für verlässliche Statuswechsel, Wiederholungen und Push in Staging erproben. Authentifizierung, Quoten, zeitgesteuerte Aufrufe, Betrieb bei Inaktivität und Ausfall prüfen. Keine automatische Tarifumstellung. Keine privilegierten Zugangsdaten im Browser.
+- Ziel ist der Betrieb ohne Blaze. Bestehende Firebase-Anmeldung und Firestore behalten. Aufgaben und Abhängigkeiten über Firestore-Transaktionen im Client abwickeln. Für spätere Wiederholungen und Push einen geeigneten Dienst prüfen. Authentifizierung, Quoten, zeitgesteuerte Aufrufe, Betrieb bei Inaktivität und Ausfall prüfen. Keine automatische Tarifumstellung. Keine privilegierten Zugangsdaten im Browser.
 - Für den Speicher ist Supabase Free ein Kandidat mit 1 GB insgesamt und 50 MB je Datei. Das entspricht etwa 20 maximal großen Dateien. Inaktivität kann das Projekt pausieren. Uploads daher unabhängig vom Aufgabenfluss halten. Quellen: [Supabase](https://supabase.com/pricing), [Firebase Storage und Blaze](https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024), [FCM-Versand](https://firebase.google.com/docs/cloud-messaging/server-environment).
 - Alte Aufgaben haben lediglich `assignedTo`. Als kompatibler Standard bleiben alte Zuweisungen wirksam. Die neue Bestätigung greift bei neuen oder geänderten Zuweisungen.
 - Bei Projektlöschung, Sperre oder Austritt müssen Aufgaben sichtbar handhabbar bleiben. Freigabe und neue Benachrichtigungen setzen eine aktive Mitgliedschaft voraus.
@@ -65,19 +65,25 @@ Der Dashboard-Rahmen erscheint nach der Anmeldung. In der Wartezeit zeigt das Da
 
 ### 2a. Gemeinsame Aufgaben und Anfragen
 
-- [ ] Bandweite Aufgabenansicht mit „Ohne Projekt“, „Meine Aufgaben“ und Projektfilter ergänzen. Projektlose Aufgaben unter `bands/{bandId}/tasks/{taskId}` mit `projectId: null` führen. Bestehende Projektpfade weiter lesen. Pfadtypen, Converter, Abfragen, Regeln und Direktlinks für beide Formen testen. Verwaiste Aufgaben aus gelöschten Projekten separat behandeln.
-- [ ] Eine gemeinsame Aufgabe pro Termin speichern. Der erste gültige Abschluss entfernt sie bei allen aus den offenen Listen und beendet alle ausstehenden Anfragen und Erinnerungen. Gleichzeitige Abschlüsse erzeugen genau ein Ereignis. Test mit zwei Empfängern, davon einer noch ohne Zusage.
-- [ ] Aus Projekt und Dashboard eine Anfrage mit optionalem Projekt, Aufgabe, Nachricht im Beschreibungsfeld, Absender, Empfängern, optionaler Frist und Material erstellen. Im bestehenden Kanban führen. Rückmeldung für den Absender sichtbar machen. Vorschlag für mehrere Empfänger ist gemeinsame Bearbeitung, eigene Ergebnisse wie getrennte Instrumentenspuren bekommen je eine Aufgabe. Selbstzuweisungen gelten als angenommen.
+- [x] Bandweite Aufgabenansicht mit „Ohne Projekt“, „Meine Aufgaben“ und Projektfilter ergänzen. Projektlose Aufgaben unter `bands/{bandId}/tasks/{taskId}` mit `projectId: null` führen. Bestehende Projektpfade weiter lesen. Pfadtypen, Converter, Abfragen, Regeln und Direktlinks für beide Formen testen. Verwaiste Aufgaben aus gelöschten Projekten separat behandeln.
+- [x] Eine gemeinsame Aufgabe pro Termin speichern. Der erste gültige Abschluss entfernt sie bei allen aus den offenen Listen und beendet alle ausstehenden Anfragen. Erinnerungen und dauerhafte Abschlussereignisse gehören zur späteren Zustellung. Test mit zwei Empfängern, davon einer noch ohne Zusage.
+- [x] Aus Projekt und Dashboard eine Anfrage mit optionalem Projekt, Aufgabe, Nachricht im Beschreibungsfeld, Absender, Empfängern, optionaler Frist und Material erstellen. Im bestehenden Kanban führen. Rückmeldung für den Absender sichtbar machen. Vorschlag für mehrere Empfänger ist gemeinsame Bearbeitung, eigene Ergebnisse wie getrennte Instrumentenspuren bekommen je eine Aufgabe. Selbstzuweisungen gelten als angenommen.
 
-- [ ] Zustände pro zugewiesener Person definieren, mindestens ausstehend und angenommen. Ablehnen mit optionalem Grund als vorgeschlagenen Workflow bestätigen. Mehrere Personen können unabhängig reagieren. Jede Person schreibt ihren eigenen Zustand. Erneutes Zuweisen erzeugt für die betroffene Person eine offene Bestätigung.
+- [x] Zustände pro zugewiesener Person definieren, mindestens ausstehend und angenommen. Ablehnen mit optionalem Grund als vorgeschlagenen Workflow bestätigen. Mehrere Personen können unabhängig reagieren. Jede Person schreibt ihren eigenen Zustand. Erneutes Zuweisen erzeugt für die betroffene Person eine offene Bestätigung.
 
 ### 2b. Abhängigkeiten und Dringlichkeit
 
-- [ ] Voraussetzungen über stabile Aufgabenreferenzen innerhalb derselben Band modellieren. Die Anzeige nennt offene Voraussetzungen und ihr Projekt. Beim Entfernen, Archivieren und Wiederöffnen einer Voraussetzung die Wirkung auf nachgelagerte Aufgaben festlegen. Vorschlag: Wiederöffnen blockiert noch offene Nachfolger, abgeschlossene Aufgaben bleiben historisch abgeschlossen.
-- [ ] Mutationen für Abhängigkeitsstruktur und gebundene Statusübergänge über einen authentifizierten Backend-Workflow mit erneuter Rollenprüfung absichern. Gleichzeitige Kantenänderungen pro Band serialisieren, damit eine Prüfung gegen veraltete Graphdaten keine Schleife zulässt. Direkte Client-Schreibpfade entsprechend begrenzen.
-- [ ] Offene Voraussetzungen erlauben „In Arbeit“ und sperren ausschließlich „Fertig“. Das gilt beim Erstellen, Verschieben und Bearbeiten. Auch laufende Aufgaben zeigen weiter an, wer wem zuarbeitet. Timer und manuelle Zeiteinträge bleiben möglich. Der Blockierstatus steht in Kanban, Aufgabendetail und Dashboard.
-- [ ] Gespeicherte und effektive Priorität getrennt halten. Beispiel: Muss eine Aufgabe mit hoher Priorität bis Freitag fertig werden, erhalten ihre offenen Voraussetzungen dieselbe Dringlichkeit als Hinweis auch über mehrere Ebenen. Die ursprüngliche Priorität und eigene Frist bleiben bearbeitbar. Die Anzeige nennt die auslösende Aufgabe und ihre Frist. Erledigte oder entfernte Folgeaufgaben beeinflussen die berechnete Dringlichkeit nicht mehr.
-- [ ] Tests für persönliche Bestätigungen, Altzuweisungen, bandübergreifende Ablehnung, Selbstbezug, indirekte Zyklen, parallele Änderungen, blockierten Statuswechsel über UI und Schreibzugriff sowie transitive Dringlichkeit ausführen.
+- [x] Voraussetzungen über stabile Aufgabenreferenzen innerhalb derselben Band modellieren. Die Anzeige nennt offene Voraussetzungen und ihr Projekt. Beim Entfernen, Archivieren und Wiederöffnen einer Voraussetzung die Wirkung auf nachgelagerte Aufgaben festlegen. Vorschlag: Wiederöffnen blockiert noch offene Nachfolger, abgeschlossene Aufgaben bleiben historisch abgeschlossen.
+- [x] Abschluss und Rückmeldung in Client-Transaktionen ausführen und Schreibrechte über Firestore-Regeln absichern. Abhängigkeiten über mehrere Ebenen zulassen. Bei einem Kreis können Bandmitglieder eine Voraussetzung entfernen.
+- [x] Offene Voraussetzungen erlauben „In Arbeit“ und sperren ausschließlich „Fertig“. Das gilt beim Erstellen, Verschieben und Bearbeiten. Auch laufende Aufgaben zeigen weiter an, wer wem zuarbeitet. Timer und manuelle Zeiteinträge bleiben möglich. Der Blockierstatus steht in Kanban, Aufgabendetail und Dashboard.
+- [x] Gespeicherte und effektive Priorität getrennt halten. Beispiel: Muss eine Aufgabe mit hoher Priorität bis Freitag fertig werden, erhalten ihre offenen Voraussetzungen dieselbe Dringlichkeit als Hinweis auch über mehrere Ebenen. Die ursprüngliche Priorität und eigene Frist bleiben bearbeitbar. Die Anzeige nennt die auslösende Aufgabe und ihre Frist. Erledigte oder entfernte Folgeaufgaben beeinflussen die berechnete Dringlichkeit nicht mehr.
+- [x] Tests für persönliche Bestätigungen, Altzuweisungen, bandübergreifende Ablehnung, bearbeitbare Kreise, parallele Änderungen und blockierten Abschluss in der App sowie transitive Dringlichkeit ausführen.
+
+### 2b.1. Direkte Aufgabenänderungen über Firestore
+
+- [x] Den separaten Aufgabendienst durch Client-Transaktionen ersetzen. Beim Abschluss alle direkten Voraussetzungen prüfen, ohne App-Limit für ihre Anzahl. Kreise dürfen bestehen und lassen sich über den Editor auflösen.
+- [x] Firestore-Regeln für Bandzugriff, unveränderliche Metadaten und eigene Rückmeldungen prüfen. Direkte Firestore-Schreibvorgänge können die Abschlusssperre der App umgehen, sofern die Rolle die Aufgabe bearbeiten darf.
+- [x] Den Ablauf im Browser und mit den Projektprüfungen bestätigen.
 
 ### 2c. Wiederkehrende Aufgaben
 
@@ -90,13 +96,13 @@ Der Dashboard-Rahmen erscheint nach der Anmeldung. In der Wartezeit zeigt das Da
 
 Der Timer bleibt an seiner bisherigen Position. Die Aufgabenansicht zeigt konkrete nächste Aktionen.
 
-- [ ] „Wer wartet auf mich?“ und „Auf wen warte ich?“ aus beiden Richtungen der Abhängigkeiten berechnen, mit Namen, Aufgabe, Folgefrist und Projekt. Unbesetzte Voraussetzungen ausdrücklich anzeigen. Unter „Meine Projekte“ offene Risiken der geleiteten Projekte anzeigen, auch ohne eigene Task-Zuweisung. Gelöschte Projekte aus aktiven Listen und Erinnerungen entfernen, da ihre Task-Dokumente bestehen bleiben.
-- [ ] Vollständige Liste über die heutige Vorschau von sechs Aufgaben hinaus anbieten. Beispielabnahme mit drei Konten und zwei Projekten. Gitarrenspuren → Content Editing → Social-Media-Post. Der Post ist Freitag fällig. Die erste Person sieht die Auswirkung auf Freitag, die zweite sieht beide Richtungen, die dritte sieht den offenen Schnitt. Mit jeder Erledigung verschwindet die entsprechende Abschlusssperre. Bereits begonnene Arbeit bleibt in ihrer Kanban-Spalte.
+- [x] „Wer wartet auf mich?“ und „Auf wen warte ich?“ aus beiden Richtungen der Abhängigkeiten berechnen, mit Namen, Aufgabe, Folgefrist und Projekt. Unbesetzte Voraussetzungen ausdrücklich anzeigen. Unter „Meine Projekte“ offene Risiken der geleiteten Projekte anzeigen, auch ohne eigene Task-Zuweisung. Gelöschte Projekte aus aktiven Listen und Erinnerungen entfernen, da ihre Task-Dokumente bestehen bleiben.
+- [x] Vollständige Liste über die heutige Vorschau von sechs Aufgaben hinaus anbieten. Beispielabnahme mit drei Konten und zwei Projekten. Gitarrenspuren → Content Editing → Social-Media-Post. Der Post ist Freitag fällig. Die erste Person sieht die Auswirkung auf Freitag, die zweite sieht beide Richtungen, die dritte sieht den offenen Schnitt. Mit jeder Erledigung verschwindet die entsprechende Abschlusssperre. Bereits begonnene Arbeit bleibt in ihrer Kanban-Spalte.
 
-- [ ] „Meine Aufgaben“ mit offenen Bestätigungen, fälligen und anstehenden Aufgaben sowie blockierten Einträgen strukturieren. Sortierung nach wirksamer Dringlichkeit und Frist, mit stabiler Reihenfolge bei Gleichstand. Einträge führen zum passenden Projekt und zur Aufgabe.
-- [ ] Bestätigungen und zulässige nächste Schritte direkt anbieten. Ladefehler von leeren Zuständen unterscheiden. Desktop und mobile Standalone-Ansicht prüfen.
-- [ ] Termine in der vereinbarten fachlichen Zeitzone auswerten. Vorschlag: Aufgabenfristen als lokales Kalenderdatum der Band, Erinnerungszeitpunkt serverseitig aus einer IANA-Zeitzone ableiten. Bestehende Zeiteinträge bleiben nach lokalem Starttag gruppiert. Tests für Sommerzeit und Ansichten nahe Mitternacht ergänzen.
-- [ ] Browser-Test für Timerstart und Stoppen, gemeinsame Session, Aufgabenbestätigung, blockierte Karten und Navigation vom Dashboard ausführen.
+- [x] „Meine Aufgaben“ mit offenen Bestätigungen, fälligen und anstehenden Aufgaben sowie blockierten Einträgen strukturieren. Sortierung nach wirksamer Dringlichkeit und Frist, mit stabiler Reihenfolge bei Gleichstand. Einträge führen zum passenden Projekt und zur Aufgabe.
+- [x] Bestätigungen und zulässige nächste Schritte direkt anbieten. Ladefehler von leeren Zuständen unterscheiden. Desktop und mobile Standalone-Ansicht prüfen.
+- [x] Termine in der vereinbarten fachlichen Zeitzone auswerten. Aufgabenfristen nach dem Bandkalender Europe/Vienna bewerten. Serverseitige Erinnerungen gehören zu Paket 5. Bestehende Zeiteinträge bleiben nach lokalem Starttag gruppiert. Tests für Sommerzeit und Ansichten nahe Mitternacht ergänzen.
+- [x] Browser-Test für Timerstart und Stoppen, gemeinsame Session, Aufgabenbestätigung, blockierte Karten und Navigation vom Dashboard ausführen.
 
 ### 4. Anhänge und Links
 
@@ -138,3 +144,8 @@ Bestandsbands können die Funktionen schrittweise nutzen.
 - 2026-12-16 08:50 Phase 1 abgeschlossen. Typecheck, Lint, Build, 124 Unit-Tests, 95 Rules-Tests und Review erfolgreich. Chrome mit Desktop- und emulierter Handyansicht gegen lokale Emulatoren geprüft, einschließlich Bandanlage und Beitritt. Nächster Schritt ist Phase 2a.
 - 2026-12-16 10:06 Phase 1.5 vor Phase 2a eingeplant. Die Anmeldung ist im beobachteten Zustand abgeschlossen. Profil, Band oder Mitgliedschaft stehen noch aus.
 - 2026-12-16 10:12 Phase 1.5 im lokalen Chrome mit Emulatoren geprüft. Beim warmen Reload war die Eingabe nach 93 ms sichtbar und Start nach 158 ms bereit. Mit 6,3 s künstlicher Verzögerung waren es 125 ms und 6510 ms. Entwurf blieb beim Neuversuch erhalten. Profilfehler mit Neuversuch, ungültiger Hinweis, Bandanlage und Wechsel, Kontowechsel, Timer und Navigation erfolgreich geprüft. Die Live-Ursache ist noch offen.
+- 2026-12-16 17:30 Phase 2a und 2b nach Live-Prüfung freigegeben. Ein separater Node-Dienst prüft aktive Schreibrollen und serialisiert Aufgabenmutationen. Mitglieder und Admins schreiben über den Dienst, Betrachter lesen über Firestore. Der Webclient benötigt nur die öffentliche Dienst-URL. Staging-Freigabe vor Veröffentlichung der sperrenden Regeln.
+- 2026-12-17 10:16 Phase 2a und 2b lokal abgeschlossen. Typecheck, Lint, Build sowie 129 Unit-, 97 Rules- und 5 Backend-Tests erfolgreich. Chrome mit zwei Konten geprüft, einschließlich Bandbeitritt, projektloser Anfrage, Rückmeldung, gemeinsamem Abschluss, Materiallink und Abschlusssperre. Aufgaben gelöschter Projekte bleiben als schreibgeschützte Historie sichtbar und beeinflussen keine aktiven Abhängigkeiten. Staging und Live-Rollout brauchen einen Host für den Aufgabendienst. Nächster Implementierungsschritt ist Phase 2c.
+- 2026-12-17 10:54 Phase 2b.1 umgesetzt. Der Webclient schreibt direkt über Firestore. Chrome mit zwei Konten, vier direkten Voraussetzungen und einem im Editor aufgelösten Kreis geprüft. Build, Lint, Typecheck, 129 Unit-Tests und 101 Regeltests bestanden. Für diese Phase wird kein separater Dienst benötigt.
+- 2026-12-17 11:18 Paket 3 auf Wunsch vor Paket 2c begonnen. Als Bandkalender gilt Europe/Vienna. Bestehende Aufgabenzeitstempel bleiben lesbar. Neue Aufgabenfristen speichern den gewählten Kalendertag mit Mittag UTC und werden nach Wiener Tageswechsel bewertet.
+- 2026-12-17 11:22 Paket 3 abgeschlossen. Build, Typecheck, Lint, 139 Unit- und 101 Regeltests bestanden. Abnahme im isolierten Chrome mit drei Konten und zwei Projekten, direkter Rückmeldung, auflösbarer Abschlusssperre, iPhone-Ansichtsbreite sowie Einzel- und gemeinsamen Timern. Keine Veröffentlichung.

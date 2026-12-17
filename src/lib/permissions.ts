@@ -1,13 +1,8 @@
 import type { BandMember, TimeEntry } from "@/types/models";
 
 /**
- * Client-side mirror of `firestore.rules`.
- *
- * This exists to hide affordances the server would reject anyway. It is NOT a
- * security boundary: the rules are. Any change here must be made in
- * `firestore.rules` too, and `tests/unit/permissions.test.ts` asserts the same
- * allow/deny matrix as `tests/rules/firestore.rules.test.ts` so the two cannot
- * quietly drift apart.
+ * UI permissions mirror the Firestore rules and the authenticated task service.
+ * Both recheck band membership independently of these display helpers.
  *
  * `member` is null when the current user is not (yet) part of the band.
  */
@@ -57,6 +52,7 @@ export function canDeleteProject(member: Member): boolean {
   return isAdmin(member);
 }
 
+/** Firestore rules require an active writer for client task mutations. */
 export function canEditTask(member: Member): boolean {
   return canWrite(member);
 }

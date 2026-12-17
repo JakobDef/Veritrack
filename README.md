@@ -18,7 +18,7 @@ npm install
 npm run dev:all
 ```
 
-Das startet die Firebase-Emulatoren und den Next.js-Dev-Server zusammen:
+Der lokale Start umfasst die App und die Firebase-Emulatoren.
 
 | Dienst | Adresse |
 |--------|---------|
@@ -35,7 +35,7 @@ Es werden **keine echten Firebase-Zugangsdaten gebraucht.** Die mitgelieferte `.
 
 | Befehl | Zweck |
 |--------|-------|
-| `npm run dev:all` | Emulatoren + Dev-Server (der übliche Weg) |
+| `npm run dev:all` | Emulatoren und Web-App |
 | `npm run dev` | Nur der Dev-Server |
 | `npm run emu` | Nur die Emulatoren |
 | `npm run build` | Produktions-Build |
@@ -53,16 +53,20 @@ Es werden **keine echten Firebase-Zugangsdaten gebraucht.** Die mitgelieferte `.
 2. Die sechs Werte aus der App-Konfiguration in `.env.local` eintragen (siehe `.env.example`).
 3. `NEXT_PUBLIC_USE_EMULATOR=false` setzen.
 4. Unter Authentication → Sign-in method **Google** und **E-Mail/Passwort** aktivieren.
-5. Rules und Indizes deployen:
+5. Die Firestore-Regeln und Indizes veröffentlichen.
 
    ```bash
    firebase use <projekt-id>
    firebase deploy --only firestore
    ```
 
-Schritt 5 ist nicht optional. Der Emulator erzwingt keine zusammengesetzten Indizes, deshalb funktionieren Abfragen lokal, die gegen ein echtes Projekt ohne den passenden Index fehlschlagen.
+Firebase Hosting nutzt die Framework-Integration in `firebase.json`. Der Firestore-Emulator erzwingt keine zusammengesetzten Indizes. Mit `NEXT_PUBLIC_USE_EMULATOR=false` verwendet auch `npm run dev` dieselben Konten und Daten wie die veröffentlichte App. Lokale Änderungen über diese App werden sofort in Live-Firebase gespeichert.
 
-Hosting ist in `firebase.json` vorbereitet, aber bewusst nie deployed worden. Es nutzt die Framework-Integration von Firebase Hosting, die für Next.js noch experimentell ist: erst gegen ein Staging-Projekt testen.
+## Gemeinsame Aufgaben
+
+Unter **Aufgaben** kannst du Aufgaben für die ganze Band oder für ein Projekt anlegen und nach Projekt oder eigener Zuweisung filtern. Die Beschreibung enthält die Nachricht und bei Bedarf einen Materiallink. Wer eine Anfrage erhält, kann sie annehmen oder mit einem Grund ablehnen. Bei einer gemeinsamen Aufgabe genügt ein Abschluss für alle.
+
+Voraussetzungen können aus anderen Projekten derselben Band stammen. Eine blockierte Aufgabe lässt sich beginnen. Für den Abschluss müssen ihre offenen Voraussetzungen erledigt sein. Die höchste Priorität und die früheste Frist offener Folgeaufgaben zeigen, welche Arbeit zuerst gebraucht wird. Falls sich Aufgaben gegenseitig blockieren, könnt ihr eine Voraussetzung im Editor entfernen.
 
 ## Rollen und Berechtigungen
 
@@ -74,7 +78,7 @@ Zwei getrennte Konzepte, die absichtlich nichts miteinander zu tun haben:
   - **Mitglied** erfasst eigene Zeit, verwaltet Kategorien und kann wie ein Admin Projekte und Aufgaben anlegen, bearbeiten und zuweisen. Die Projektzuständigkeit dient der Übersicht.
   - **Betrachter** liest nur.
 
-Durchgesetzt wird das in `firestore.rules`, nicht im Frontend. `src/lib/permissions.ts` spiegelt dieselbe Matrix nur, um Bedienelemente auszublenden, die der Server ohnehin ablehnen würde. Beide Seiten werden gegen dieselben Testfälle geprüft.
+Firestore-Regeln schützen die Banddaten und persönliche Rückmeldungen. Beim Abschluss prüft die Web-App die Voraussetzungen in einer Firestore-Transaktion. `src/lib/permissions.ts` steuert die dazugehörigen Bedienelemente.
 
 ## Beitreten
 

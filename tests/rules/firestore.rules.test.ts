@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from "firebase/firestore";
+import { collectionGroup, query, where, collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from "firebase/firestore";
 import {
   ADMIN,
   BAND_ID,
@@ -176,11 +176,14 @@ describe("tasks", () => {
     dueDate: null,
     priority: "medium",
     createdAt: new Date(),
+    createdBy: uid,
+    responses: {},
+    dependencies: [],
     bandId: BAND_ID,
     projectId: PROJECT_ID_1,
   });
 
-  it("allows a member to create a task", async () => {
+  it("allows an active writer to create a task", async () => {
     await assertSucceeds(setDoc(taskRef(as(env, MEMBER), "task-new"), newTask(MEMBER)));
   });
 
@@ -192,8 +195,25 @@ describe("tasks", () => {
     await assertFails(updateDoc(taskRef(as(env, VIEWER)), { status: "done" }));
   });
 
-  it("allows a member to move a task", async () => {
+  it("allows an active writer to change status", async () => {
     await assertSucceeds(updateDoc(taskRef(as(env, MEMBER)), { status: "in_progress" }));
+  });
+
+  it("allows direct standalone task writes from admins", async () => {
+    const ref = doc(as(env, ADMIN), "bands", BAND_ID, "tasks", "standalone");
+    await assertSucceeds(setDoc(ref, { ...newTask(ADMIN), projectId: null }));
+  });
+
+  it("reads legacy and standalone tasks only for the queried band", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "bands", BAND_ID, "tasks", "solo"), {
+        ...newTask(MEMBER), projectId: null,
+      });
+    });
+    const tasks = (uid: string) => query(collectionGroup(as(env, uid), "tasks"), where("bandId", "==", BAND_ID));
+    const result = await assertSucceeds(getDocs(tasks(VIEWER)));
+    expect(result.docs.map((entry) => entry.id).sort()).toEqual(["solo", TASK_ID_1].sort());
+    await assertFails(getDocs(tasks(OUTSIDER)));
   });
 
   it("denies re-pointing a task at another band", async () => {

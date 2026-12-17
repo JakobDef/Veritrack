@@ -33,6 +33,11 @@ const STATUS_TONE = { active: "success", paused: "warning", done: "neutral" } as
 
 export default function ProjectDetailPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = use(params);
+  const { activeBandId } = useBand();
+  return <ProjectDetail key={JSON.stringify([activeBandId, projectId])} projectId={projectId} />;
+}
+
+function ProjectDetail({ projectId }: { projectId: string }) {
   const { user } = useAuth();
   const { activeBandId, members, membersLoading, membersError, can } = useBand();
   const router = useRouter();
@@ -46,7 +51,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ projec
     loading: categoriesLoading,
     error: categoriesError,
   } = useCategories(activeBandId);
-  const { byStatus, counts, loading: tasksLoading } = useTasks(activeBandId, projectId);
+  const { tasks, byStatus, counts, loading: tasksLoading, error: tasksError } = useTasks(activeBandId, projectId);
   const { entries } = useTimeEntries({ bandId: activeBandId });
 
   const [editOpen, setEditOpen] = useState(false);
@@ -226,7 +231,9 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ projec
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold">Aufgaben</h2>
-        {tasksLoading ? (
+        {tasksError ? (
+          <p role="alert" className="text-danger text-sm">Die Aufgaben konnten nicht geladen werden.</p>
+        ) : tasksLoading ? (
           <div className="grid gap-3 md:grid-cols-3">
             <Skeleton className="h-64" />
             <Skeleton className="h-64" />
@@ -235,7 +242,6 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ projec
         ) : activeBandId ? (
           <KanbanBoard
             bandId={activeBandId}
-            projectId={projectId}
             byStatus={byStatus}
             members={members}
             canEdit={can.editTask}
@@ -266,7 +272,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ projec
           onClose={() => setTaskDialog(null)}
           bandId={activeBandId}
           projectId={projectId}
-          task={taskDialog?.task ?? null}
+          task={tasks.find((task) => task.id === taskDialog?.task?.id) ?? taskDialog?.task ?? null}
           initialStatus={taskDialog?.status ?? "todo"}
           members={members}
           canEdit={can.editTask}

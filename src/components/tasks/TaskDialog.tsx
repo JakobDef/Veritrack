@@ -7,14 +7,25 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
-import { createTask, deleteTask, updateTask } from "@/lib/data/tasks";
-import { formatDateInput } from "@/lib/dates";
+import {
+  createTask,
+  deleteTask,
+  respondToTask,
+  updateTask,
+  type TaskInput,
+} from "@/lib/data/tasks";
+import { useAuth } from "@/providers/AuthProvider";
+import { TaskDependencies, useTaskContext } from "./TaskContext";
+import { taskKey } from "@/lib/taskGraph";
+import { taskDateFromDay, taskDueDay } from "@/lib/taskDates";
 import { roleColorVar } from "@/lib/roleColors";
 import {
   TASK_PRIORITY_LABELS,
   TASK_STATUS_LABELS,
   type BandMember,
   type Task,
+  type Project,
+  type TaskReference,
   type TaskPriority,
   type TaskStatus,
 } from "@/types/models";
@@ -27,6 +38,7 @@ type Draft = {
   priority: TaskPriority;
   dueDate: string;
   assignedTo: string[];
+  dependencies: TaskReference[];
 };
 
 function draftFrom(task: Task | null, fallbackStatus: TaskStatus): Draft {
@@ -35,8 +47,9 @@ function draftFrom(task: Task | null, fallbackStatus: TaskStatus): Draft {
     description: task?.description ?? "",
     status: task?.status ?? fallbackStatus,
     priority: task?.priority ?? "medium",
-    dueDate: task?.dueDate ? formatDateInput(task.dueDate) : "",
+    dueDate: task?.dueDate ? taskDueDay(task.dueDate) : "",
     assignedTo: task?.assignedTo ?? [],
+    dependencies: task?.dependencies ?? [],
   };
 }
 
@@ -49,18 +62,25 @@ export function TaskDialog({
   initialStatus,
   members,
   canEdit,
+  projects,
 }: {
   open: boolean;
   onClose: () => void;
   bandId: string;
-  projectId: string;
+  projectId: string | null;
   /** Null means "create". */
   task: Task | null;
   initialStatus: TaskStatus;
   members: BandMember[];
   canEdit: boolean;
+  projects?: Project[];
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftFrom(task, initialStatus));
+  const [initialDraft, setInitialDraft] = useState<Draft>(() => draftFrom(task, initialStatus));
+  const [draftProjectId, setDraftProjectId] = useState(projectId);
+  const [reason, setReason] = useState("");
+  const { user } = useAuth();
+  const context = useTaskContext(open ? bandId : null);
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { toast, toastError } = useToast();
@@ -68,13 +88,59 @@ export function TaskDialog({
   // See ProjectForm: render-phase re-seed so reopening the dialog for a
   // different task never shows the previous task's values.
   const [seededFor, setSeededFor] = useState<string | null>(null);
-  const seedKey = open ? (task?.id ?? `new:${initialStatus}`) : null;
+  const seedKey = open
+    ? task
+      ? taskKey(task.projectId, task.id)
+      : `new:${projectId}:${initialStatus}`
+    : null;
   if (seedKey !== seededFor) {
     setSeededFor(seedKey);
-    if (seedKey) setDraft(draftFrom(task, initialStatus));
+    if (seedKey) {
+      const next = draftFrom(task, initialStatus);
+      setDraft(next);
+      setInitialDraft(next);
+      setDraftProjectId(projectId);
+      setReason("");
+    }
   }
 
   const isEdit = task !== null;
+
+  const response = user && task ? task.responses[user.uid] : undefined;
+  const material = (task?.description.match(/https?:\/\/[^\s<>"']+/gi) ?? []).filter((url) => {
+    try {
+      return !!new URL(url).hostname;
+    } catch {
+      return false;
+    }
+  });
+  const canRespond = canEdit && task?.status !== "done" && response?.status === "pending";
+  const blocksCompletion = draft.dependencies.some((ref) => {
+    const dependency = context.active.find(
+      (item) => item.id === ref.taskId && item.projectId === ref.projectId,
+    );
+    return dependency && dependency.status !== "done";
+  });
+
+  async function onRespond(status: "accepted" | "declined") {
+    if (!task || !canRespond) return;
+    setBusy(true);
+    try {
+      await respondToTask(
+        bandId,
+        task.projectId,
+        task.id,
+        status,
+        status === "declined" ? reason.trim() : undefined,
+      );
+      setReason("");
+      toast(status === "accepted" ? "Aufgabe angenommen." : "Aufgabe abgelehnt.", "success");
+    } catch (error) {
+      toastError(error, "Deine Rückmeldung konnte nicht gespeichert werden.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function toggleAssignee(userId: string) {
     setDraft((d) => ({
@@ -87,7 +153,12 @@ export function TaskDialog({
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!draft.title.trim()) return;
+    if (
+      !canEdit ||
+      !draft.title.trim() ||
+      (draft.status === "done" && blocksCompletion && task?.status !== "done")
+    )
+      return;
     setBusy(true);
     try {
       const payload = {
@@ -96,10 +167,25 @@ export function TaskDialog({
         status: draft.status,
         priority: draft.priority,
         assignedTo: draft.assignedTo,
-        dueDate: draft.dueDate ? new Date(`${draft.dueDate}T12:00:00`) : null,
+        dependencies: draft.dependencies,
+        dueDate: draft.dueDate ? taskDateFromDay(draft.dueDate) : null,
       };
-      if (isEdit) await updateTask(bandId, projectId, task.id, payload);
-      else await createTask(bandId, projectId, payload);
+      if (isEdit) {
+        const changes: Partial<TaskInput> = {};
+        if (draft.title !== initialDraft.title) changes.title = payload.title;
+        if (draft.description !== initialDraft.description)
+          changes.description = payload.description;
+        if (draft.status !== initialDraft.status) changes.status = payload.status;
+        if (draft.priority !== initialDraft.priority) changes.priority = payload.priority;
+        if (draft.dueDate !== initialDraft.dueDate) changes.dueDate = payload.dueDate;
+        if (JSON.stringify(draft.assignedTo) !== JSON.stringify(initialDraft.assignedTo))
+          changes.assignedTo = payload.assignedTo;
+        if (JSON.stringify(draft.dependencies) !== JSON.stringify(initialDraft.dependencies))
+          changes.dependencies = payload.dependencies;
+        if (Object.keys(changes).length) await updateTask(bandId, projectId, task.id, changes);
+      } else {
+        await createTask(bandId, draftProjectId, payload);
+      }
       onClose();
     } catch (err) {
       toastError(err, "Die Aufgabe konnte nicht gespeichert werden.");
@@ -151,7 +237,10 @@ export function TaskDialog({
                 type="submit"
                 form="task-form"
                 loading={busy}
-                disabled={!draft.title.trim()}
+                disabled={
+                  !draft.title.trim() ||
+                  (draft.status === "done" && blocksCompletion && task?.status !== "done")
+                }
               >
                 {isEdit ? "Speichern" : "Anlegen"}
               </Button>
@@ -164,6 +253,47 @@ export function TaskDialog({
         }
       >
         <form id="task-form" className="flex flex-col gap-4" onSubmit={onSubmit}>
+          {projects ? (
+            <Select
+              label="Projekt"
+              value={draftProjectId ?? ""}
+              onChange={(event) => setDraftProjectId(event.target.value || null)}
+            >
+              <option value="">Ohne Projekt</option>
+              {projects.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          {task?.createdBy ? (
+            <p className="text-muted text-sm">
+              Anfrage von{" "}
+              {members.find((member) => member.id === task.createdBy)?.displayName ??
+                "einem ehemaligen Mitglied"}
+            </p>
+          ) : null}
+          {canRespond ? (
+            <div className="border-border flex flex-wrap items-end gap-2 rounded-md border p-3">
+              <Input
+                label="Grund bei Ablehnung (optional)"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void onRespond("declined")}
+              >
+                Ablehnen
+              </Button>
+              <Button type="button" disabled={busy} onClick={() => void onRespond("accepted")}>
+                Annehmen
+              </Button>
+            </div>
+          ) : null}
           <Input
             label="Titel"
             required
@@ -181,6 +311,19 @@ export function TaskDialog({
             onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
           />
 
+          {material.length > 0 ? (
+            <Field label="Material">
+              <ul className="flex flex-col gap-1">
+                {[...new Set(material)].map((url) => (
+                  <li key={url} className="text-accent break-all text-sm">
+                    <a href={url} target="_blank" rel="noopener noreferrer" className="underline">
+                      {url}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Field>
+          ) : null}
           <div className="grid gap-4 sm:grid-cols-3">
             <Select
               label="Status"
@@ -189,7 +332,11 @@ export function TaskDialog({
               onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value as TaskStatus }))}
             >
               {(Object.entries(TASK_STATUS_LABELS) as [TaskStatus, string][]).map(([v, l]) => (
-                <option key={v} value={v}>
+                <option
+                  key={v}
+                  value={v}
+                  disabled={v === "done" && blocksCompletion && task?.status !== "done"}
+                >
                   {l}
                 </option>
               ))}
@@ -198,7 +345,9 @@ export function TaskDialog({
               label="Priorität"
               disabled={!canEdit}
               value={draft.priority}
-              onChange={(e) => setDraft((d) => ({ ...d, priority: e.target.value as TaskPriority }))}
+              onChange={(e) =>
+                setDraft((d) => ({ ...d, priority: e.target.value as TaskPriority }))
+              }
             >
               {(Object.entries(TASK_PRIORITY_LABELS) as [TaskPriority, string][]).map(([v, l]) => (
                 <option key={v} value={v}>
@@ -223,7 +372,11 @@ export function TaskDialog({
                   <button
                     key={member.id}
                     type="button"
-                    disabled={!canEdit}
+                    disabled={
+                      !canEdit ||
+                      (!selected &&
+                        (member.status !== "active" || member.permissionRole === "viewer"))
+                    }
                     onClick={() => toggleAssignee(member.id)}
                     aria-pressed={selected}
                     className={cn(
@@ -240,11 +393,121 @@ export function TaskDialog({
                       size="xs"
                     />
                     {member.displayName}
+                    {task?.assignedTo.includes(member.id) ? (
+                      <span>
+                        (
+                        {
+                          {
+                            pending: "Antwort offen",
+                            closed: "Anfrage beendet",
+                            declined: "Abgelehnt",
+                            accepted: "Angenommen",
+                          }[task.responses[member.id]?.status ?? "accepted"]
+                        }
+                        )
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
+              {draft.assignedTo
+                .filter((id) => !members.some((member) => member.id === id))
+                .map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => toggleAssignee(id)}
+                    aria-pressed
+                    className="border-border text-muted rounded-full border px-2.5 py-1 text-xs"
+                  >
+                    Ehemaliges Mitglied entfernen
+                  </button>
+                ))}
             </div>
           </Field>
+          {task?.assignedTo.map((id) => {
+            const response = task.responses[id];
+            return response?.status === "declined" && response.reason ? (
+              <p key={id} className="text-muted text-sm">
+                {members.find((member) => member.id === id)?.displayName ?? "Ehemaliges Mitglied"}{" "}
+                hat abgelehnt. {response.reason}
+              </p>
+            ) : null;
+          })}
+          {task ? <TaskDependencies task={task} context={context} /> : null}
+          {canEdit ? (
+            <>
+              <Select
+                label="Voraussetzung hinzufügen"
+                value=""
+                disabled={context.loading || !!context.error}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  const dependency = context.active.find(
+                    (item) => taskKey(item.projectId, item.id) === value,
+                  );
+                  if (!dependency) return;
+                  setDraft((current) => ({
+                    ...current,
+                    dependencies: [
+                      ...current.dependencies,
+                      { projectId: dependency.projectId, taskId: dependency.id },
+                    ],
+                  }));
+                }}
+              >
+                <option value="">Aufgabe auswählen</option>
+                {context.active
+                  .filter(
+                    (item) =>
+                      (!task ||
+                        taskKey(item.projectId, item.id) !== taskKey(task.projectId, task.id)) &&
+                      !draft.dependencies.some(
+                        (ref) => ref.taskId === item.id && ref.projectId === item.projectId,
+                      ),
+                  )
+                  .map((item) => (
+                    <option
+                      key={taskKey(item.projectId, item.id)}
+                      value={taskKey(item.projectId, item.id)}
+                    >
+                      {item.title} (
+                      {item.projectId === null
+                        ? "Ohne Projekt"
+                        : context.projects.byId.get(item.projectId)?.name}
+                      )
+                    </option>
+                  ))}
+              </Select>
+              {draft.dependencies.map((ref) => {
+                const dependency = context.tasks.find(
+                  (item) => item.id === ref.taskId && item.projectId === ref.projectId,
+                );
+                return (
+                  <div
+                    className="flex items-center justify-between gap-2 text-sm"
+                    key={taskKey(ref.projectId, ref.taskId)}
+                  >
+                    <span>{dependency?.title ?? "Nicht verfügbare Aufgabe"}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setDraft((current) => ({
+                          ...current,
+                          dependencies: current.dependencies.filter((item) => item !== ref),
+                        }))
+                      }
+                    >
+                      Entfernen
+                    </Button>
+                  </div>
+                );
+              })}
+            </>
+          ) : null}
         </form>
       </Dialog>
 
