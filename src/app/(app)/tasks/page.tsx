@@ -122,6 +122,7 @@ function TasksView() {
           canTrack={can.trackTime && projectFilter !== DELETED}
           onOpenTask={(task) =>
             changeParams({
+              attachments: null,
               band: task.bandId,
               task: task.id,
               taskProject: task.projectId ?? "",
@@ -138,7 +139,19 @@ function TasksView() {
       ) : null}
       <TaskDialog
         open={creating || selected !== null}
-        onClose={() => changeParams({ band: null, task: null, taskProject: null, new: null })}
+        onClose={() =>
+          changeParams({ band: null, task: null, taskProject: null, new: null, attachments: null })
+        }
+        onCreatedForAttachment={(taskId, projectId) =>
+          changeParams({
+            band: activeBandId,
+            task: taskId,
+            taskProject: projectId ?? "",
+            new: null,
+            attachments: "1",
+          })
+        }
+        focusAttachments={params.get("attachments") === "1"}
         bandId={activeBandId}
         projectId={projectId}
         task={selected}

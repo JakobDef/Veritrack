@@ -13,6 +13,7 @@ import {
 } from "firebase/auth";
 import { useStartupTiming } from "@/hooks/useStartupTiming";
 import { auth } from "@/lib/firebase/client";
+import { reconcilePushAccount, releasePushDeviceOnLogout } from "@/lib/data/pushDevices";
 import { ensureUserProfile } from "@/lib/data/users";
 
 type AuthContextValue = {
@@ -35,6 +36,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (next) => {
       // BandProvider handles missing profiles after the first confirmed snapshot.
+      void reconcilePushAccount(next?.uid ?? null).catch(() => {});
       setUser(next);
       setLoading(false);
     });
@@ -60,6 +62,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await ensureUserProfile(cred.user);
       },
       async signOut() {
+        const uid = auth.currentUser?.uid;
+        if (uid) await releasePushDeviceOnLogout(uid);
         await fbSignOut(auth);
       },
     }),
@@ -104,8 +108,6 @@ export function authErrorMessage(error: unknown): string {
     case "auth/network-request-failed":
       return "Keine Verbindung. Läuft der Firebase-Emulator?";
     default:
-      return error instanceof Error && error.message
-        ? error.message
-        : "Anmeldung fehlgeschlagen.";
+      return error instanceof Error && error.message ? error.message : "Anmeldung fehlgeschlagen.";
   }
 }

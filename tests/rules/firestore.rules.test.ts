@@ -199,6 +199,21 @@ describe("tasks", () => {
     await assertSucceeds(updateDoc(taskRef(as(env, MEMBER)), { status: "in_progress" }));
   });
 
+  it("allows material links on both task paths and validates subsequent edits", async () => {
+    const member = as(env, MEMBER);
+    const ref = taskRef(member, "with-material");
+    await assertSucceeds(setDoc(ref, { ...newTask(MEMBER), materialLinks: ["https://example.org/stems?a=1"] }));
+    await assertFails(updateDoc(ref, { materialLinks: ["https://example.org/stems", "javascript:alert(1)"] }));
+    await assertFails(updateDoc(ref, { materialLinks: ["https://example.org/a b"] }));
+    await assertFails(updateDoc(ref, { materialLinks: Array(9).fill("https://example.org") }));
+    await assertFails(updateDoc(taskRef(as(env, VIEWER), "with-material"), { materialLinks: [] }));
+    await assertSucceeds(updateDoc(ref, { materialLinks: [] }));
+
+    const standalone = doc(member, "bands", BAND_ID, "tasks", "standalone-material");
+    await assertFails(setDoc(standalone, { ...newTask(MEMBER), projectId: null, materialLinks: ["data:text/html,test"] }));
+    await assertSucceeds(setDoc(standalone, { ...newTask(MEMBER), projectId: null, materialLinks: ["https://example.org"] }));
+  });
+
   it("allows direct standalone task writes from admins", async () => {
     const ref = doc(as(env, ADMIN), "bands", BAND_ID, "tasks", "standalone");
     await assertSucceeds(setDoc(ref, { ...newTask(ADMIN), projectId: null }));

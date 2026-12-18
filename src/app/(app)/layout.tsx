@@ -10,6 +10,7 @@ import { RunningTabTitle } from "@/components/timer/RunningTabTitle";
 import { Wordmark } from "@/components/brand/Logo";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useAuth } from "@/providers/AuthProvider";
+import { NotificationsProvider } from "@/hooks/useNotifications";
 import { useBand } from "@/providers/BandProvider";
 
 /** Routes reachable while the user belongs to no band yet. */
@@ -26,7 +27,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (authLoading) return;
     if (!user) {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      const destination = pathname + window.location.search + window.location.hash;
+      router.replace(`/login?next=${encodeURIComponent(destination)}`);
       return;
     }
     if (hasNoBand && !isBandSetupRoute(pathname)) {
@@ -38,37 +40,39 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   if (hasNoBand && !isBandSetupRoute(pathname)) return <AppShellSkeleton />;
 
   return (
-    <div className="flex min-h-dvh">
-      <RunningTabTitle />
-      <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="border-border bg-bg/85 sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] backdrop-blur">
-          <div className="flex items-center gap-3 px-4 py-2.5 md:px-6">
-            <div className="md:hidden">
-              <Wordmark />
-            </div>
-            <div className="min-w-0 flex-1">
-              <RunningTimerBar />
-            </div>
-          </div>
-        </header>
-        <main className="flex-1 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 md:pb-10">
-          <div key={user.uid}>
-            {pathname === "/dashboard" ||
-            (profile && isBandSetupRoute(pathname)) ||
-            activeBandId ? (
-              children
-            ) : (
-              <div className="mx-auto flex max-w-6xl flex-col gap-4">
-                <BandStartupStatus />
-                {startupError ? null : <PageSkeleton />}
+    <NotificationsProvider key={user.uid}>
+      <div className="flex min-h-dvh">
+        <RunningTabTitle />
+        <Sidebar />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="border-border bg-bg/85 sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] backdrop-blur">
+            <div className="flex items-center gap-3 px-4 py-2.5 md:px-6">
+              <div className="md:hidden">
+                <Wordmark />
               </div>
-            )}
-          </div>
-        </main>
+              <div className="min-w-0 flex-1">
+                <RunningTimerBar />
+              </div>
+            </div>
+          </header>
+          <main className="flex-1 px-4 pt-5 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 md:pb-10">
+            <div key={user.uid}>
+              {pathname === "/dashboard" ||
+              (profile && isBandSetupRoute(pathname)) ||
+              activeBandId ? (
+                children
+              ) : (
+                <div className="mx-auto flex max-w-6xl flex-col gap-4">
+                  <BandStartupStatus />
+                  {startupError ? null : <PageSkeleton />}
+                </div>
+              )}
+            </div>
+          </main>
+        </div>
+        <MobileNav />
       </div>
-      <MobileNav />
-    </div>
+    </NotificationsProvider>
   );
 }
 

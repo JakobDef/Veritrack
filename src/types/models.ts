@@ -93,6 +93,7 @@ export type Task = {
   id: string;
   title: string;
   description: string;
+  materialLinks?: string[];
   status: TaskStatus;
   assignedTo: string[];
   dueDate: Date | null;
@@ -102,6 +103,8 @@ export type Task = {
   projectId: string | null;
   createdBy: string | null;
   responses: Record<string, TaskResponse>;
+  assignmentNoticeKeys?: Record<string, string>;
+  completedAt?: Date | null;
   dependencies: TaskReference[];
 };
 

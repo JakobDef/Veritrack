@@ -270,6 +270,13 @@ function ProjectDetail({ projectId }: { projectId: string }) {
         <TaskDialog
           open={taskDialog !== null}
           onClose={() => setTaskDialog(null)}
+          onCreatedForAttachment={(taskId, taskProjectId) => {
+            const params = new URLSearchParams({
+              band: activeBandId, task: taskId, taskProject: taskProjectId ?? "", attachments: "1",
+            });
+            router.push(`/tasks?${params}`);
+            setTaskDialog(null);
+          }}
           bandId={activeBandId}
           projectId={projectId}
           task={tasks.find((task) => task.id === taskDialog?.task?.id) ?? taskDialog?.task ?? null}

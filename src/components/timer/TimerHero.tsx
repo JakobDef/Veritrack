@@ -162,6 +162,7 @@ export function TimerHero() {
 
   return (
     <section
+      id="timer"
       className={cn(
         "relative rounded-lg border p-6 transition-shadow duration-300 sm:p-7",
         // overflow-hidden clips the project listbox. Only the running tile needs

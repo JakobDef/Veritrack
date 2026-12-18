@@ -1,0 +1,9 @@
+project_id = "veritrack"
+
+[functions.task-attachments]
+verify_jwt = false
+entrypoint = "./functions/task-attachments/index.mjs"
+
+[functions.send-web-push]
+verify_jwt = false
+entrypoint = "./functions/send-web-push/index.mjs"

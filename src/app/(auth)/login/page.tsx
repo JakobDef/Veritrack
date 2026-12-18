@@ -13,7 +13,11 @@ function LoginForm() {
   const { signInWithGoogle, signInWithEmail } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next") || "/dashboard";
+  const requested = params.get("next");
+  const next =
+    requested && /^\/(?![\/\\])/.test(requested) && !/[\\\u0000-\u0020]/.test(requested)
+      ? requested
+      : "/dashboard";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

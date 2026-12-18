@@ -4,6 +4,9 @@ import {
   bandConverter,
   inviteCodeConverter,
   memberConverter,
+  noticeConverter,
+  noticePreferencesConverter,
+  noticeReadConverter,
   payoutConverter,
   projectConverter,
   categoryConverter,
@@ -64,3 +67,13 @@ export const payoutsCol = (bandId: string) =>
   collection(db, "bands", bandId, "payouts").withConverter(payoutConverter);
 export const payoutDoc = (bandId: string, payoutId: string) =>
   doc(db, "bands", bandId, "payouts", payoutId).withConverter(payoutConverter);
+
+export const noticesCol = (bandId: string) =>
+  collection(db, "bands", bandId, "notifications").withConverter(noticeConverter);
+export const notificationPreferencesDoc = (uid: string) =>
+  doc(db, "users", uid, "notificationState", "preferences").withConverter(
+    noticePreferencesConverter,
+  );
+export const notificationReadsCol = (uid: string) =>
+  collection(db, "users", uid, "notificationReads").withConverter(noticeReadConverter);
+export const notificationReadDoc = (uid: string, id: string) => doc(notificationReadsCol(uid), id);

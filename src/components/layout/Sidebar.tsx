@@ -6,6 +6,7 @@ import { LogOut } from "lucide-react";
 import { Wordmark } from "@/components/brand/Logo";
 import { BandSwitcher } from "./BandSwitcher";
 import { InstallHelp } from "./InstallHelp";
+import { NotificationCount } from "./NotificationCount";
 import { NAV_ITEMS } from "./nav";
 import { Avatar } from "@/components/ui/Avatar";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -52,6 +53,7 @@ export function Sidebar() {
               ) : null}
               <Icon className="size-4 shrink-0" aria-hidden />
               {label}
+              {href === "/notifications" ? <NotificationCount className="ml-auto shrink-0" /> : null}
             </Link>
           );
         })}

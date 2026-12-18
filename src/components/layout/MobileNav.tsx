@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { LogOut, MoreHorizontal } from "lucide-react";
+import { NotificationCount } from "./NotificationCount";
 import { NAV_ITEMS } from "./nav";
 import { isActivePath } from "./Sidebar";
 import { Dialog } from "@/components/ui/Dialog";
@@ -55,7 +56,10 @@ export function MobileNav() {
           onClick={() => setSheetOpen(true)}
           className="text-faint flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium"
         >
-          <MoreHorizontal className="size-5" aria-hidden />
+          <span className="relative">
+            <MoreHorizontal className="size-5" aria-hidden />
+            <NotificationCount className="absolute -top-1 left-full" />
+          </span>
           Mehr
         </button>
       </nav>
@@ -73,6 +77,7 @@ export function MobileNav() {
               >
                 <Icon className="size-4" aria-hidden />
                 {label}
+                {href === "/notifications" ? <NotificationCount className="ml-auto" /> : null}
               </Link>
             ))}
           </div>

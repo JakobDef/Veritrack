@@ -10,12 +10,14 @@ import {
 import { auth, db } from "@/lib/firebase/client";
 import { memberDoc, projectDoc, taskDoc, tasksCol } from "@/lib/firebase/paths";
 import { canWrite } from "@/lib/permissions";
+import { normalizeMaterialLinks } from "@/lib/taskMaterials";
 import { taskKey } from "@/lib/taskGraph";
 import type { Task, TaskPriority, TaskReference, TaskResponse, TaskStatus } from "@/types/models";
 
 export type TaskInput = {
   title: string;
   description?: string;
+  materialLinks?: string[];
   status?: TaskStatus;
   assignedTo?: string[];
   dueDate?: Date | null;
@@ -36,6 +38,8 @@ function taskFields(input: Partial<TaskInput>) {
     if (!fields.title) throw new Error("Gib der Aufgabe einen Titel.");
   }
   if (fields.description !== undefined) fields.description = fields.description.trim();
+  if (fields.materialLinks !== undefined)
+    fields.materialLinks = normalizeMaterialLinks(fields.materialLinks);
   if (fields.assignedTo) fields.assignedTo = [...new Set(fields.assignedTo)];
   if (fields.dependencies) {
     fields.dependencies = [
@@ -51,6 +55,7 @@ type StoredAssignments = {
   responses?: Record<string, TaskResponse>;
   legacyAssigneeIds?: string[];
   closedAssigneeIds?: string[];
+  assignmentNoticeKeys?: Record<string, string>;
 };
 
 function assignments(
@@ -61,12 +66,19 @@ function assignments(
   status: TaskStatus,
 ) {
   const responses = new Map<string, TaskResponse>();
+  const noticeKeys = new Map<string, string>();
   for (const id of assignedTo) {
     if (current?.assignedTo.includes(id)) {
       const previous = stored.responses?.[id];
+      const existingKey = stored.assignmentNoticeKeys?.[id];
+      if (typeof existingKey === "string" && Object.hasOwn(stored.assignmentNoticeKeys ?? {}, id)) {
+        noticeKeys.set(id, existingKey);
+      }
       if (previous && Object.hasOwn(stored.responses ?? {}, id)) responses.set(id, previous);
     } else if (id === uid) {
       responses.set(id, { status: "accepted", reason: "" });
+    } else if (status !== "done") {
+      noticeKeys.set(id, crypto.randomUUID());
     }
   }
   const legacyAssigneeIds = (
@@ -83,6 +95,7 @@ function assignments(
   }
   return {
     responses: Object.fromEntries(responses),
+    assignmentNoticeKeys: Object.fromEntries(noticeKeys),
     legacyAssigneeIds,
     closedAssigneeIds: [...closed],
   };
@@ -140,6 +153,7 @@ export async function createTask(bandId: string, projectId: string | null, input
   const fields = {
     title: normalized.title ?? "",
     description: normalized.description ?? "",
+    materialLinks: normalized.materialLinks ?? [],
     status: normalized.status ?? "todo",
     assignedTo: normalized.assignedTo ?? [],
     dependencies: normalized.dependencies ?? [],
@@ -158,6 +172,7 @@ export async function createTask(bandId: string, projectId: string | null, input
       projectId,
       createdBy: uid,
       createdAt: serverTimestamp(),
+      completedAt: fields.status === "done" ? serverTimestamp() : null,
     });
   });
   return task.id;
@@ -193,6 +208,11 @@ export async function updateTask(
     const stored = completing || fields.assignedTo ? ((await tx.get(raw)).data() ?? {}) : null;
     tx.update(raw, {
       ...fields,
+      ...(completing
+        ? { completedAt: serverTimestamp() }
+        : current.status === "done" && status !== "done"
+          ? { completedAt: null }
+          : {}),
       ...(stored ? assignments(uid, current, stored, assignedTo, status) : {}),
     });
   });

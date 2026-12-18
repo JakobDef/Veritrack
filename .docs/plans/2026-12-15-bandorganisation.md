@@ -1,7 +1,7 @@
 ---
 status: in-progress
 created: 2026-12-15
-updated: 2026-12-17
+updated: 2026-12-18
 base: b92c568dd1348a1ce42edfe6ba7513bc5015b6a8
 goal: Veritrack um Projektverantwortung, verbindliche Aufgabenplanung, Anhänge und persönliche Benachrichtigungen erweitern.
 ---
@@ -108,24 +108,31 @@ Der Timer bleibt an seiner bisherigen Position. Die Aufgabenansicht zeigt konkre
 
 Aufgaben können interne Dateien und externe Referenzen enthalten.
 
-- [ ] Privaten Objektspeicher mit band- und aufgabenbezogenen Pfaden anbinden. Vor dem Ausstellen kurzlebiger Zugriffslinks Firebase-Identität, aktuelle Bandmitgliedschaft und Aufgabe prüfen. Grenze von 50 MB serverseitig durchsetzen, Restkontingent anzeigen und bei Erschöpfung SwissTransfer-Link anbieten. Upload, Liste und Download gegen aktuelle Mitgliedschaft und Rollen prüfen. Nur erlaubte Typen und Größen akzeptieren. Für externe Links nur Web-URLs und klar erkennbare Ziele zulassen.
-- [ ] Upload-Status, Wiederholen, Löschen und Bereinigung unvollständiger Uploads abdecken. Interne Dateiverweise ohne öffentliche Dauerlinks speichern. Große Audio-Dateien optional per Link teilen.
-- [ ] Zugriff als Mitglied, Betrachter, Außenstehender und nach Austritt testen. Zusätzlich Größenlimits, ungültige Dateitypen, fehlgeschlagene Uploads und gelöschte Aufgaben prüfen.
+- [x] Privaten Objektspeicher mit band- und aufgabenbezogenen Pfaden anbinden. Vor dem Ausstellen kurzlebiger Zugriffslinks Firebase-Identität, aktuelle Bandmitgliedschaft und Aufgabe prüfen. Grenze von 50 MB serverseitig durchsetzen, Restkontingent anzeigen und bei Erschöpfung SwissTransfer-Link anbieten. Upload, Liste und Download gegen aktuelle Mitgliedschaft und Rollen prüfen. Nur erlaubte Typen und Größen akzeptieren. Für externe Links nur Web-URLs und klar erkennbare Ziele zulassen.
+- [x] Upload-Status, Wiederholen, Löschen und Bereinigung unvollständiger Uploads abdecken. Interne Dateiverweise ohne öffentliche Dauerlinks speichern. Große Audio-Dateien optional per Link teilen.
+- [x] Zugriff als Mitglied, Betrachter, Außenstehender und nach Austritt testen. Zusätzlich Größenlimits, ungültige Dateitypen, fehlgeschlagene Uploads und gelöschte Aufgaben prüfen.
+- [ ] Supabase-Projekt einrichten. Migration, geschützten Download-Link und einen Upload knapp unter 50 MB im gehosteten Dienst bestätigen. Danach die Web-App mit der Endpoint-URL bauen.
 
 ### 5. Postfach und Zustellung
 
-Das In-App-Postfach ist der persönliche Verlauf. Externe Kanäle folgen den Einstellungen der betroffenen Person.
+Das In-App-Postfach funktioniert direkt über Firestore. Hintergrundzustellung erhält einen eigenen Sender.
 
-- [ ] Persönliche Fristwarnung für offene Aufgaben standardmäßig sieben Kalendertage vorher, Vorlauf änderbar oder abschaltbar. Heute fällig bleibt bis Tagesende aktuell. Bei kurzfristiger Zuweisung die Warnung in die Anfrage integrieren. Nach Verschiebung neu planen, bei Erledigung oder Entzug stornieren. Projektfristen an die Projektleitung richten.
-- [ ] „Als bezahlt markiert“ erst nach erfolgreicher Verbuchung ausschließlich an das betroffene Mitglied senden. Mehrere Teilbuchungen eines Vorgangs zusammenfassen, Teilerfolg und Wiederholung testen. Kein Betrag auf dem Sperrbildschirm, keine Freigabe der Admin-Abrechnung. Der Hinweis bestätigt den Eintrag in Veritrack und trifft keine Aussage über den Bankeingang.
-- [ ] Pro Ereignis persönliche Kanäle festlegen. Bei neuer Zuweisung und Freigabe direkt die Aufgabe in der richtigen Band öffnen. Bei gemeinsamer Session nur neu mitgenommene Personen informieren. Browser am Desktop zusätzlich zu den mobilen Geräten prüfen.
+#### 5a. Postfach in der App
 
-- [ ] Ereignisse für Zuweisung und Änderung, freigegebene Aufgabe, Fälligkeit und Einladung zu einer gemeinsamen Session festlegen. Für Fristen Auslösezeit, Empfänger und Regeln für Wiederholungen pro Band definieren.
-- [ ] Vertrauenswürdigen Backend-Sender und persistente Ereignis-IDs verwenden. Benachrichtigungen und Wiederholungen pro Ereignis, Empfänger und Kanal deduplizieren. Mitgliedschaft und Präferenzen beim Versand erneut prüfen. Tokens pro Konto und Gerät verwalten, beim Abmelden entkoppeln und bei ungültigen Tokens bereinigen.
-- [ ] In-App-Postfach mit ungelesenem Status, Deep Links und persönlichen Einstellungen umsetzen. Zugriff nur für die adressierte Person. Alte Benachrichtigungen zu Projekten oder Aufgaben ohne Zugriff führen zu einem verständlichen Zustand.
-- [ ] Web Push über Service Worker nach ausdrücklicher Aktivierung umsetzen. Für die gemeinsame Session vom Hinweis direkt zum laufenden Timer führen. Bei inzwischen beendetem Timer das Dashboard anzeigen. Push und gegebenenfalls E-Mail verwenden diskrete Vorschauen ohne Abrechnungsdetails.
-- [ ] Spätere Erweiterung, falls E-Mail freigegeben wird, eigenen Kanal mit Opt-in und Abmeldung ergänzen. E-Mail enthält einen Link zur angemeldeten Ansicht.
-- [ ] Emulator- und Integrationstests für doppelte Zustellversuche, Gerätewechsel, Widerruf, mehrere betroffene Personen, ruhige Fehlerbehandlung und private Daten ausführen. Echte Push-Zustellung in Staging auf einer installierten iOS-PWA und Android prüfen.
+- [x] Für offene Aufgaben und geleitete Projekte im persönlichen Postfach an Fristen erinnern. Standard sieben Kalendertage in Europe/Vienna, zwischen null und 30 Tagen einstellbar oder abschaltbar. Heute fällig bleibt bis zum Tageswechsel aktuell. Kurzfristige Zuweisungen zeigen ihre Frist direkt in der Anfrage. Erledigung, Entfernen oder Friständerung aktualisieren die Hinweise.
+- [x] Die Mitteilung zur Auszahlung mit der ersten erfolgreichen Teilbuchung pro Aktion anlegen. Nur das betroffene Mitglied sieht sie und es werden weder Betrag noch Abrechnungsdaten übertragen. Später gesondert verbuchte Reststunden sind eine eigene Aktion.
+- [x] Nur neu mitgenommene Personen einer gemeinsamen Session benachrichtigen. Der Direktlink führt zum Timer im Dashboard.
+- [x] Zuweisungen und Freigaben aus dem aktuellen Aufgabenstand anzeigen, mit stabilen Kennungen und Links. Wiederzuweisung erzeugt einen neuen Schlüssel. Hinweise auf entfernte oder entzogene Aufgaben verschwinden.
+- [x] Persönliches Postfach pro aktiver Band, ungelesenen Status und persönliche Fristeinstellungen umsetzen. Lesemarkierungen sind kontoübergreifend zwischen Geräten synchronisiert. Regeln begrenzen den Zugriff auf die adressierte Person.
+- [x] Browser- und Regeltests für Zuordnung, Fristen, Auszahlung und Session abschließen.
+
+#### 5b. Web Push
+
+- [x] Hosting und Auslöser des vertrauenswürdigen Senders festlegen. Ereignisse mit persistenten IDs pro Empfänger und Kanal deduplizieren. Mitgliedschaft und Präferenzen beim Versand erneut prüfen. Tokens pro Konto und Gerät verwalten, beim Abmelden entkoppeln und bei ungültigen Tokens bereinigen.
+- [x] Web Push über Service Worker nach ausdrücklicher Aktivierung umsetzen. Persönliche Kanäle pro Ereignis, diskrete Sperrbildschirmtexte ohne Abrechnungsdetails und Direktlinks zum Timer oder zur Aufgabe.
+- [x] Hintergrund-Fristwarnungen nach Kalender der Band einplanen und bei Friständerung, Abschluss oder Entzug stornieren.
+- [ ] Supabase auf Free einrichten und echte Hintergrundzustellung, doppelte Zustellversuche und Gerätewechsel auf installierter iOS-PWA sowie Android und Desktop mit dem gehosteten Sender prüfen.
+- [ ] Optional nach Freigabe E-Mail mit Opt-in und Abmeldung ergänzen.
 
 ### 6. Einführung
 
@@ -149,3 +156,9 @@ Bestandsbands können die Funktionen schrittweise nutzen.
 - 2026-12-17 10:54 Phase 2b.1 umgesetzt. Der Webclient schreibt direkt über Firestore. Chrome mit zwei Konten, vier direkten Voraussetzungen und einem im Editor aufgelösten Kreis geprüft. Build, Lint, Typecheck, 129 Unit-Tests und 101 Regeltests bestanden. Für diese Phase wird kein separater Dienst benötigt.
 - 2026-12-17 11:18 Paket 3 auf Wunsch vor Paket 2c begonnen. Als Bandkalender gilt Europe/Vienna. Bestehende Aufgabenzeitstempel bleiben lesbar. Neue Aufgabenfristen speichern den gewählten Kalendertag mit Mittag UTC und werden nach Wiener Tageswechsel bewertet.
 - 2026-12-17 11:22 Paket 3 abgeschlossen. Build, Typecheck, Lint, 139 Unit- und 101 Regeltests bestanden. Abnahme im isolierten Chrome mit drei Konten und zwei Projekten, direkter Rückmeldung, auflösbarer Abschlusssperre, iPhone-Ansichtsbreite sowie Einzel- und gemeinsamen Timern. Keine Veröffentlichung.
+- 2026-12-17 15:49 Paket 4 freigegeben. Private Anhänge laufen in Supabase Storage. Eine Edge Function prüft Firebase-Anmeldung, Bandmitgliedschaft und Aufgabe, bevor sie Dateien freigibt. Materiallinks bleiben in Firestore und funktionieren ohne eingerichteten Speicher. Keine Tarifänderung oder Veröffentlichung.
+- 2026-12-17 15:53 Paket 4 implementiert und lokal geprüft. Build, Typecheck, Lint, 148 Unit-, 102 Rules- und 5 Backend-Tests sowie Deno-Check erfolgreich. Chrome mit drei Konten und nachgestelltem Dateidienst einschließlich Wiederholung nach Fehler und Löschbestätigung bestanden. Echte Supabase-Bereitstellung und 50-MB-Upload stehen aus.
+- 2026-12-17 16:07 Paket 5 begonnen. Das Postfach und Fristen in der geöffneten App bilden 5a. Push bei geschlossener App folgt in 5b nach Entscheidung über den Sender. Anhänge bleiben davon unabhängig.
+- 2026-12-18 11:49 Paket 5a abgeschlossen. Build, Typecheck, Lint, 153 Unit- und 108 Firestore-Regeltests erfolgreich. Chrome mit drei Konten und mobiler Ansicht bestätigt Zuweisung und Aufgabenlink, Lesestatus, Fristvorlauf, Sessionlink und den privaten Auszahlungshinweis. Demo-Prozesse beendet, Live-Dev unverändert. Paket 5b wartet auf die Wahl des Senders.
+- 2026-12-18 11:51 Paket 5b freigegeben. Supabase Free übernimmt allein die geplante Zustellung und die Versandmarkierungen. Firebase bleibt führend für Bandzugriff, Geräteabos und fachliche Daten. Die Einrichtung erfordert keine Veröffentlichung der Upload-Funktion und keinen Firebase-Tarifwechsel.
+- 2026-12-18 Paket 5b implementiert und lokal geprüft. Build, Typecheck, Lint, 157 Unit- und 110 Rules-Tests, 7 Sender-Tests, Deno-Check und lokale SQL-Migration erfolgreich. Chrome mit simuliertem Push bestätigt Opt-in, Einstellungen, Links und lokale Sperre bei Abmeldung. Supabase Free und ein echter Versand an installierte Geräte bleiben offen.

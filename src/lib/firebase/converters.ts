@@ -5,6 +5,8 @@ import {
   type QueryDocumentSnapshot,
   type SnapshotOptions,
 } from "firebase/firestore";
+import { DEFAULT_LEAD_DAYS } from "@/lib/notifications";
+import { taskMaterialUrl } from "@/lib/taskMaterials";
 import { taskDateFromDay, taskDayInBand } from "@/lib/taskDates";
 import type {
   Band,
@@ -205,6 +207,11 @@ export const taskConverter: FirestoreDataConverter<Task> = {
       id: snap.id,
       title: str(d.title, "Ohne Titel"),
       description: str(d.description),
+      materialLinks: Array.isArray(d.materialLinks)
+        ? d.materialLinks
+            .map((value: unknown) => (typeof value === "string" ? taskMaterialUrl(value) : null))
+            .filter((value: string | null): value is string => value !== null)
+        : [],
       status: TASK_STATUSES.includes(d.status) ? (d.status as TaskStatus) : "todo",
       assignedTo,
       dueDate: due ? taskDateFromDay(taskDayInBand(due)) : null,
@@ -214,6 +221,13 @@ export const taskConverter: FirestoreDataConverter<Task> = {
       projectId: strOrNull(d.projectId),
       createdBy: strOrNull(d.createdBy),
       responses: taskResponses(d, assignedTo),
+      assignmentNoticeKeys: Object.fromEntries(
+        Object.entries(d.assignmentNoticeKeys ?? {}).filter(
+          (entry): entry is [string, string] =>
+            typeof entry[1] === "string" && assignedTo.includes(entry[0]),
+        ),
+      ),
+      completedAt: toDateOrNull(d.completedAt),
       dependencies: Array.isArray(d.dependencies)
         ? d.dependencies.filter(
             (ref): ref is TaskReference =>
@@ -275,5 +289,48 @@ export const inviteCodeConverter: FirestoreDataConverter<InviteCode> = {
       bandName: str(d.bandName),
       createdAt: toDate(d.createdAt),
     };
+  },
+};
+
+export const noticeConverter: FirestoreDataConverter<{
+  id: string;
+  kind: string;
+  sourceId: string;
+  createdAt: Date | null;
+}> = {
+  toFirestore: stripId,
+  fromFirestore(snap) {
+    const data = snap.data();
+    return {
+      id: snap.id,
+      kind: str(data.kind),
+      sourceId: str(data.sourceId),
+      createdAt: toDateOrNull(data.createdAt),
+    };
+  },
+};
+
+export const noticeReadConverter: FirestoreDataConverter<{ id: string }> = {
+  toFirestore: stripId,
+  fromFirestore: (snap) => ({ id: snap.id }),
+};
+
+export const noticePreferencesConverter: FirestoreDataConverter<{
+  id: string;
+  leadDays: number | null;
+}> = {
+  toFirestore: stripId,
+  fromFirestore(snap) {
+    const candidate: unknown = snap.data().leadDays;
+    const leadDays =
+      candidate === null
+        ? null
+        : typeof candidate === "number" &&
+            Number.isInteger(candidate) &&
+            candidate >= 0 &&
+            candidate <= 30
+          ? candidate
+          : DEFAULT_LEAD_DAYS;
+    return { id: snap.id, leadDays };
   },
 };

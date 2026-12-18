@@ -1,8 +1,8 @@
 import type { BandMember, TimeEntry } from "@/types/models";
 
 /**
- * UI permissions mirror the Firestore rules and the authenticated task service.
- * Both recheck band membership independently of these display helpers.
+ * UI permissions mirror Firestore rules, which check band membership
+ * independently of these display helpers.
  *
  * `member` is null when the current user is not (yet) part of the band.
  */
@@ -52,7 +52,7 @@ export function canDeleteProject(member: Member): boolean {
   return isAdmin(member);
 }
 
-/** Firestore rules require an active writer for client task mutations. */
+/** Task writes and material links require an active band writer. */
 export function canEditTask(member: Member): boolean {
   return canWrite(member);
 }
@@ -127,4 +127,10 @@ export function canRemoveMember(targetUserId: string, member: Member): boolean {
 /** Whether the current user may walk out of the band unaided. */
 export function canLeaveBand(member: Member): boolean {
   return isActive(member) && member.permissionRole === "member";
+}
+
+
+/** Push settings live under the signed-in recipient's own user document. */
+export function canManagePushDevice(userId: string | null | undefined, ownerId: string) {
+  return !!userId && userId === ownerId;
 }

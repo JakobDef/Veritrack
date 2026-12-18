@@ -12,7 +12,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
-import { timeEntriesCol, timeEntryDoc } from "@/lib/firebase/paths";
+import { noticesCol, timeEntriesCol, timeEntryDoc } from "@/lib/firebase/paths";
 import { entryDescriptionError, entryRangeError, toMinutes } from "@/lib/time";
 
 export class TimeEntryError extends Error {}
@@ -73,16 +73,44 @@ export async function startTimer(
     payoutId: null,
     sessionId,
     participantIds,
+    sessionStartedBy: sessionId ? userId : null,
+    sessionStartedAt: sessionId ? serverTimestamp() : null,
   };
 
   const col = timeEntriesCol(bandId).withConverter(null);
   const hostRef = doc(col);
   const batch = writeBatch(db);
   batch.set(hostRef, { ...payload, userId });
-  for (const companionId of taken) {
-    batch.set(doc(col), { ...payload, userId: companionId });
+  const notices = noticesCol(bandId).withConverter(null);
+  const copies = taken.map((companionId) => ({ companionId, ref: doc(col) }));
+
+  function addNotice(target: ReturnType<typeof writeBatch>, copy: (typeof copies)[number]) {
+    target.set(doc(notices, `session_started_${copy.ref.id}`), {
+      kind: "session_started",
+      userId: copy.companionId,
+      createdAt: serverTimestamp(),
+      sourceId: copy.ref.id,
+    });
+  }
+
+  // Each notice requires a rules lookup of its source copy. Keep large
+  // sessions off that combined access budget so notices cannot block tracking.
+  const atomicNotices = copies.length <= 6;
+  for (const copy of copies) {
+    batch.set(copy.ref, { ...payload, userId: copy.companionId });
+    if (atomicNotices) addNotice(batch, copy);
   }
   await batch.commit();
+
+  if (!atomicNotices) {
+    for (let offset = 0; offset < copies.length; offset += 6) {
+      const noticeBatch = writeBatch(db);
+      for (const copy of copies.slice(offset, offset + 6)) addNotice(noticeBatch, copy);
+      void noticeBatch
+        .commit()
+        .catch(() => console.warn("Session notifications could not be saved."));
+    }
+  }
 
   return { id: hostRef.id, skippedUserIds };
 }
@@ -149,7 +177,8 @@ async function stopAllRunningTimers(bandId: string, userId: string): Promise<voi
   await Promise.all(
     snap.docs.map((docSnap) => {
       const data = docSnap.data();
-      const sessionId = typeof data.sessionId === "string" && data.sessionId ? data.sessionId : null;
+      const sessionId =
+        typeof data.sessionId === "string" && data.sessionId ? data.sessionId : null;
       if (sessionId) {
         if (seenSessions.has(sessionId)) return Promise.resolve();
         seenSessions.add(sessionId);
@@ -171,7 +200,11 @@ async function runningUserIds(bandId: string): Promise<Set<string>> {
 
 function sessionOpenDocs(bandId: string, sessionId: string) {
   return getDocs(
-    query(timeEntriesCol(bandId), where("sessionId", "==", sessionId), where("endTime", "==", null)),
+    query(
+      timeEntriesCol(bandId),
+      where("sessionId", "==", sessionId),
+      where("endTime", "==", null),
+    ),
   );
 }
 

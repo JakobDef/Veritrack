@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, serverTimestamp } from "firebase/firestore";
 import {
   ADMIN,
   BAND_ID,
@@ -394,5 +394,166 @@ describe("personal task responses", () => {
     await assertFails(updateDoc(ref(ADMIN), { status: "todo", closedAssigneeIds: [] }));
     await assertSucceeds(updateDoc(ref(ADMIN), { status: "todo" }));
     await assertFails(updateDoc(ref(MEMBER), { responses: { [MEMBER]: accepted } }));
+  });
+});
+
+describe("personal notifications", () => {
+  const notice = (db: ReturnType<typeof as>, kind: string, id: string) =>
+    doc(db, "bands", BAND_ID, "notifications", `${kind}_${id}`);
+  const payload = (kind: string, sourceId: string, userId = MEMBER) => ({
+    kind, sourceId, userId, createdAt: serverTimestamp(),
+  });
+  const sessionEntry = (db: ReturnType<typeof as>, id: string) =>
+    doc(db, "bands", BAND_ID, "timeEntries", id);
+  const sessionPayload = (userId: string, participantIds: string[]) => ({
+    userId, projectId: null, taskId: null, description: "Probe", startTime: serverTimestamp(),
+    endTime: null, duration: null, createdAt: serverTimestamp(), payoutId: null,
+    sessionId: "session", participantIds, sessionStartedBy: ADMIN, sessionStartedAt: serverTimestamp(),
+  });
+
+  it("writes six companion notices atomically within the rules access budget", async () => {
+    const companions = [MEMBER, "mate-a", "mate-b", "mate-c", "mate-d", "mate-e"];
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await Promise.all(companions.slice(1).map((uid) => setDoc(
+        doc(ctx.firestore(), "bands", BAND_ID, "members", uid),
+        { status: "active", permissionRole: "member" },
+      )));
+    });
+    const admin = as(env, ADMIN);
+    const batch = writeBatch(admin);
+    const people = [ADMIN, ...companions];
+    batch.set(sessionEntry(admin, "host"), sessionPayload(ADMIN, people));
+    for (const uid of companions) {
+      batch.set(sessionEntry(admin, uid), sessionPayload(uid, people));
+      batch.set(notice(admin, "session_started", uid), payload("session_started", uid, uid));
+    }
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(getDoc(notice(as(env, MEMBER), "session_started", MEMBER)));
+    await assertFails(getDoc(notice(admin, "session_started", MEMBER)));
+    await assertFails(getDoc(notice(as(env, VIEWER), "session_started", MEMBER)));
+    await assertFails(updateDoc(notice(admin, "session_started", MEMBER), { userId: ADMIN }));
+    await assertFails(deleteDoc(notice(as(env, MEMBER), "session_started", MEMBER)));
+    await assertSucceeds(deleteDoc(memberRef(admin, MEMBER)));
+    await assertFails(getDoc(notice(as(env, MEMBER), "session_started", MEMBER)));
+  });
+
+  it("rejects retroactive or self-issued session notices and fake recipient references", async () => {
+    const admin = as(env, ADMIN);
+    const old = new Date(Date.now() - 90_000);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "bands", BAND_ID, "timeEntries", "old"), {
+        ...sessionPayload(MEMBER, [ADMIN, MEMBER]), startTime: old, createdAt: old, sessionStartedAt: old,
+      });
+    });
+    await assertFails(setDoc(notice(admin, "session_started", "old"), payload("session_started", "old")));
+    const self = writeBatch(admin);
+    self.set(sessionEntry(admin, "self"), sessionPayload(ADMIN, [ADMIN, MEMBER]));
+    self.set(notice(admin, "session_started", "self"), payload("session_started", "self", ADMIN));
+    await assertFails(self.commit());
+    const wrong = writeBatch(admin);
+    wrong.set(sessionEntry(admin, "wrong"), sessionPayload(MEMBER, [ADMIN, MEMBER]));
+    wrong.set(notice(admin, "session_started", "wrong"), payload("session_started", "wrong", VIEWER));
+    await assertFails(wrong.commit());
+  });
+
+  it("allows a recent companion notice after commit only once and only from the host", async () => {
+    const admin = as(env, ADMIN);
+    await assertSucceeds(setDoc(sessionEntry(admin, "recent"), sessionPayload(MEMBER, [ADMIN, MEMBER])));
+    await assertFails(setDoc(notice(as(env, MEMBER), "session_started", "recent"), payload("session_started", "recent")));
+    await assertSucceeds(setDoc(notice(admin, "session_started", "recent"), payload("session_started", "recent")));
+    await assertFails(setDoc(notice(admin, "session_started", "recent"), payload("session_started", "recent")));
+    await assertFails(setDoc(notice(admin, "session_started", "alternative"), payload("session_started", "recent")));
+  });
+
+  it("only sends payout notices with a same-batch stamp for the same recipient", async () => {
+    const admin = as(env, ADMIN);
+    const payout = doc(admin, "bands", BAND_ID, "payouts", "payout-new");
+    const payoutData = {
+      createdBy: ADMIN, createdAt: serverTimestamp(), userId: MEMBER, minutes: 60,
+      hourlyRateCents: 2_000, amountCents: 2_000, notificationEntryId: ENTRY_OF_MEMBER,
+    };
+    const write = (stamp: boolean, addAmount: boolean) => {
+      const batch = writeBatch(admin);
+      batch.set(payout, payoutData);
+      batch.set(notice(admin, "payout_recorded", payout.id), {
+        ...payload("payout_recorded", payout.id), ...(addAmount ? { amountCents: 2_000 } : {}),
+      });
+      if (stamp) batch.update(entryRef(admin, ENTRY_OF_MEMBER), { payoutId: payout.id });
+      return batch.commit();
+    };
+    await assertFails(write(false, false));
+    await assertFails(write(true, true));
+    await assertSucceeds(write(true, false));
+    await assertSucceeds(getDoc(notice(as(env, MEMBER), "payout_recorded", payout.id)));
+    await assertFails(getDoc(notice(admin, "payout_recorded", payout.id)));
+  });
+
+  it("stores notification state and reads only for their account", async () => {
+    const member = as(env, MEMBER);
+    const admin = as(env, ADMIN);
+    const preferences = (db: ReturnType<typeof as>) => doc(db, "users", MEMBER, "notificationState", "preferences");
+    const receipt = (db: ReturnType<typeof as>) => doc(db, "users", MEMBER, "notificationReads", "key");
+    await assertSucceeds(setDoc(preferences(member), { leadDays: null }));
+    await assertSucceeds(setDoc(preferences(member), { leadDays: 30 }));
+    await assertFails(setDoc(preferences(member), { leadDays: 31 }));
+    await assertFails(setDoc(preferences(member), { leadDays: 2, extra: true }));
+    await assertFails(getDoc(preferences(admin)));
+    await assertFails(setDoc(preferences(admin), { leadDays: 5 }));
+    await assertSucceeds(setDoc(receipt(member), { readAt: serverTimestamp() }));
+    await assertFails(getDoc(receipt(admin)));
+    await assertFails(setDoc(receipt(admin), { readAt: serverTimestamp() }));
+    await assertFails(setDoc(receipt(member), { readAt: new Date(0) }));
+  });
+
+  it("pins assignment notice keys and task completion dates", async () => {
+    const admin = as(env, ADMIN);
+    const task = doc(admin, "bands", BAND_ID, "projects", PROJECT_ID_1, "tasks", TASK_ID_1);
+    await assertFails(updateDoc(task, { assignmentNoticeKeys: { [MEMBER]: "fake" } }));
+    await assertSucceeds(updateDoc(task, {
+      assignedTo: [MEMBER, ADMIN], responses: {}, legacyAssigneeIds: [MEMBER],
+      assignmentNoticeKeys: { [ADMIN]: "new" },
+    }));
+    await assertFails(updateDoc(task, { assignmentNoticeKeys: { [ADMIN]: "replayed" } }));
+    await assertFails(updateDoc(task, { status: "done", completedAt: new Date(0) }));
+    await assertSucceeds(updateDoc(task, { status: "done", completedAt: serverTimestamp() }));
+    await assertFails(updateDoc(task, { completedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(task, { status: "todo", completedAt: null }));
+  });
+});
+
+describe("personal push device registration", () => {
+  const deviceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const valid = () => ({
+    endpoint: "https://fcm.googleapis.com/fcm/send/example",
+    p256dh: "A".repeat(87),
+    auth: "B".repeat(22),
+    kinds: ["session_started", "task_due"],
+    enabled: true,
+    createdAt: serverTimestamp(),
+  });
+
+  it("keeps an active registration private through channel changes and deletion", async () => {
+    const owner = doc(as(env, MEMBER), "users", MEMBER, "pushDevices", deviceId);
+    const admin = doc(as(env, ADMIN), "users", MEMBER, "pushDevices", deviceId);
+    await assertFails(setDoc(admin, valid()));
+    await assertSucceeds(setDoc(owner, valid()));
+    await assertSucceeds(getDoc(owner));
+    await assertFails(getDoc(admin));
+    await assertFails(updateDoc(admin, { enabled: false }));
+    await assertSucceeds(updateDoc(owner, { kinds: ["session_started"] }));
+    await assertFails(deleteDoc(admin));
+    await assertSucceeds(deleteDoc(owner));
+    await assertFails(setDoc(admin, valid()));
+  });
+
+  it("rejects malformed or expanded registrations and accepts reactivation", async () => {
+    const owner = doc(as(env, MEMBER), "users", MEMBER, "pushDevices", deviceId);
+    await assertFails(setDoc(owner, { ...valid(), endpoint: "http://example.test/invalid" }));
+    await assertFails(setDoc(owner, { ...valid(), kinds: ["session_started", "session_started"] }));
+    await assertFails(setDoc(owner, { ...valid(), kind: "private" }));
+    await assertSucceeds(setDoc(owner, valid()));
+    await assertFails(updateDoc(owner, { auth: "not-a-key" }));
+    await assertFails(updateDoc(owner, { kinds: ["unknown"] }));
+    await assertSucceeds(setDoc(owner, valid()));
   });
 });

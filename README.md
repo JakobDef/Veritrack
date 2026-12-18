@@ -68,6 +68,10 @@ Unter **Aufgaben** kannst du Aufgaben für die ganze Band oder für ein Projekt 
 
 Voraussetzungen können aus anderen Projekten derselben Band stammen. Eine blockierte Aufgabe lässt sich beginnen. Für den Abschluss müssen ihre offenen Voraussetzungen erledigt sein. Die höchste Priorität und die früheste Frist offener Folgeaufgaben zeigen, welche Arbeit zuerst gebraucht wird. Falls sich Aufgaben gegenseitig blockieren, könnt ihr eine Voraussetzung im Editor entfernen.
 
+## Materiallinks und Anhänge
+
+Aufgaben können Materiallinks enthalten. Für optionale private Datei-Uploads bis 50 MB gibt es die [Einrichtung für Supabase Storage](docs/task-attachments.md). Firebase Auth und Firestore versorgen weiterhin die Web-App mit Konten, Bandrechten und Aufgaben.
+
 ## Rollen und Berechtigungen
 
 Zwei getrennte Konzepte, die absichtlich nichts miteinander zu tun haben:
@@ -92,3 +96,9 @@ npm run test:rules  # Security Rules gegen den Firestore-Emulator
 ```
 
 Die Rules-Tests starten den Emulator selbst. Läuft parallel schon `npm run dev:all`, ist Port 8080 belegt: vorher stoppen.
+
+## Benachrichtigungen
+
+Das Postfach zeigt Zuweisungen, freigegebene Aufgaben, Fristen und Hinweise zu gemeinsamen Sessions und als bezahlt markierten Auszahlungen. Die Anzeige gehört zur aktiven Band. Gelesen-Markierungen und der persönliche Fristvorlauf werden in Firestore gespeichert. Fristwarnungen erscheinen bei geöffneter App und verwenden den Kalender Europe/Vienna.
+
+Optionaler Web Push für geschlossene Browserfenster läuft über einen geplanten Sender. Die [Einrichtung mit Supabase Free](docs/web-push.md) beschreibt Aktivierung und Geräteprüfung.

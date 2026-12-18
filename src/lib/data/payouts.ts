@@ -2,18 +2,12 @@
 
 import { doc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
-import { payoutsCol, timeEntryDoc } from "@/lib/firebase/paths";
+import { noticesCol, payoutsCol, timeEntryDoc } from "@/lib/firebase/paths";
 import { payoutAmountCents } from "@/lib/money";
 import { isPayoutOpenEntry } from "@/lib/payout";
 import type { TimeEntry } from "@/types/models";
 
-/**
- * Firestore `writeBatch` allows 500 writes. Each mark-paid chunk is one payout
- * `set` plus the entry stamps, so a person with more than 499 unpaid completed
- * entries becomes several payout documents in the same click. For a band this
- * size that split should never run; still implement it so a surprise dump does
- * not fail with an SDK error.
- */
+/** Each 500-write batch includes the payout and the first also includes its notice. */
 const MAX_ENTRY_UPDATES_PER_BATCH = 499;
 
 export async function markMemberPaid({
@@ -38,8 +32,11 @@ export async function markMemberPaid({
     throw new Error("Keine offenen Stunden zum Auszahlen.");
   }
 
-  for (let i = 0; i < open.length; i += MAX_ENTRY_UPDATES_PER_BATCH) {
-    const chunk = open.slice(i, i + MAX_ENTRY_UPDATES_PER_BATCH);
+  for (let offset = 0; offset < open.length;) {
+    const firstChunk = offset === 0;
+    const capacity = MAX_ENTRY_UPDATES_PER_BATCH - Number(firstChunk);
+    const chunk = open.slice(offset, offset + capacity);
+    const notificationEntryId = firstChunk ? chunk[0]?.id : undefined;
     const minutes = chunk.reduce((sum, entry) => sum + (entry.duration ?? 0), 0);
     const amountCents = payoutAmountCents(minutes, hourlyRateCents);
     const payoutRef = doc(payoutsCol(bandId));
@@ -52,7 +49,17 @@ export async function markMemberPaid({
       amountCents,
       createdAt: serverTimestamp(),
       createdBy: actorUid,
+      ...(notificationEntryId ? { notificationEntryId } : {}),
     });
+
+    if (notificationEntryId) {
+      batch.set(doc(noticesCol(bandId).withConverter(null), `payout_recorded_${payoutRef.id}`), {
+        kind: "payout_recorded",
+        userId,
+        createdAt: serverTimestamp(),
+        sourceId: payoutRef.id,
+      });
+    }
 
     for (const entry of chunk) {
       batch.update(timeEntryDoc(bandId, entry.id).withConverter(null), {
@@ -61,5 +68,6 @@ export async function markMemberPaid({
     }
 
     await batch.commit();
+    offset += chunk.length;
   }
 }

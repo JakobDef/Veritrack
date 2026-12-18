@@ -1,5 +1,8 @@
 "use client";
 
+import { MAX_TASK_MATERIAL_LINKS, materialLinks } from "@/lib/taskMaterials";
+import { taskAttachmentsEnabled } from "@/lib/data/taskAttachments";
+import { TaskAttachments } from "./TaskAttachments";
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
@@ -34,6 +37,7 @@ import { cn } from "@/lib/cn";
 type Draft = {
   title: string;
   description: string;
+  materialLinks: string;
   status: TaskStatus;
   priority: TaskPriority;
   dueDate: string;
@@ -45,6 +49,7 @@ function draftFrom(task: Task | null, fallbackStatus: TaskStatus): Draft {
   return {
     title: task?.title ?? "",
     description: task?.description ?? "",
+    materialLinks: (task?.materialLinks ?? []).join("\n"),
     status: task?.status ?? fallbackStatus,
     priority: task?.priority ?? "medium",
     dueDate: task?.dueDate ? taskDueDay(task.dueDate) : "",
@@ -63,6 +68,8 @@ export function TaskDialog({
   members,
   canEdit,
   projects,
+  onCreatedForAttachment,
+  focusAttachments,
 }: {
   open: boolean;
   onClose: () => void;
@@ -74,6 +81,8 @@ export function TaskDialog({
   members: BandMember[];
   canEdit: boolean;
   projects?: Project[];
+  onCreatedForAttachment?: (taskId: string, projectId: string | null) => void;
+  focusAttachments?: boolean;
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftFrom(task, initialStatus));
   const [initialDraft, setInitialDraft] = useState<Draft>(() => draftFrom(task, initialStatus));
@@ -107,13 +116,7 @@ export function TaskDialog({
   const isEdit = task !== null;
 
   const response = user && task ? task.responses[user.uid] : undefined;
-  const material = (task?.description.match(/https?:\/\/[^\s<>"']+/gi) ?? []).filter((url) => {
-    try {
-      return !!new URL(url).hostname;
-    } catch {
-      return false;
-    }
-  });
+  const material = task ? materialLinks(task) : [];
   const canRespond = canEdit && task?.status !== "done" && response?.status === "pending";
   const blocksCompletion = draft.dependencies.some((ref) => {
     const dependency = context.active.find(
@@ -159,11 +162,17 @@ export function TaskDialog({
       (draft.status === "done" && blocksCompletion && task?.status !== "done")
     )
       return;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const addAttachment = submitter?.getAttribute("value") === "add-attachment";
     setBusy(true);
     try {
       const payload = {
         title: draft.title,
         description: draft.description,
+        materialLinks: draft.materialLinks
+          .split(/\r?\n/)
+          .map((link) => link.trim())
+          .filter(Boolean),
         status: draft.status,
         priority: draft.priority,
         assignedTo: draft.assignedTo,
@@ -175,6 +184,8 @@ export function TaskDialog({
         if (draft.title !== initialDraft.title) changes.title = payload.title;
         if (draft.description !== initialDraft.description)
           changes.description = payload.description;
+        if (draft.materialLinks !== initialDraft.materialLinks)
+          changes.materialLinks = payload.materialLinks;
         if (draft.status !== initialDraft.status) changes.status = payload.status;
         if (draft.priority !== initialDraft.priority) changes.priority = payload.priority;
         if (draft.dueDate !== initialDraft.dueDate) changes.dueDate = payload.dueDate;
@@ -184,7 +195,11 @@ export function TaskDialog({
           changes.dependencies = payload.dependencies;
         if (Object.keys(changes).length) await updateTask(bandId, projectId, task.id, changes);
       } else {
-        await createTask(bandId, draftProjectId, payload);
+        const id = await createTask(bandId, draftProjectId, payload);
+        if (addAttachment && onCreatedForAttachment) {
+          onCreatedForAttachment(id, draftProjectId);
+          return;
+        }
       }
       onClose();
     } catch (err) {
@@ -311,6 +326,16 @@ export function TaskDialog({
             onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
           />
 
+          {canEdit ? (
+            <Textarea
+              label="Materiallinks"
+              hint={`Bis zu ${MAX_TASK_MATERIAL_LINKS} HTTPS- oder HTTP-Links, einer pro Zeile.`}
+              value={draft.materialLinks}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, materialLinks: event.target.value }))
+              }
+            />
+          ) : null}
           {material.length > 0 ? (
             <Field label="Material">
               <ul className="flex flex-col gap-1">
@@ -323,6 +348,29 @@ export function TaskDialog({
                 ))}
               </ul>
             </Field>
+          ) : null}
+          {open &&
+          task &&
+          (task.projectId === null || context.projects.byId.has(task.projectId)) ? (
+            <TaskAttachments
+              key={taskKey(task.projectId, task.id)}
+              task={task}
+              canEdit={canEdit}
+              focusOnOpen={focusAttachments}
+            />
+          ) : null}
+          {!task && canEdit && taskAttachmentsEnabled && onCreatedForAttachment ? (
+            <Button
+              type="submit"
+              value="add-attachment"
+              variant="secondary"
+              className="self-start"
+              disabled={
+                busy || !draft.title.trim() || (draft.status === "done" && blocksCompletion)
+              }
+            >
+              Anlegen und Datei hinzufügen
+            </Button>
           ) : null}
           <div className="grid gap-4 sm:grid-cols-3">
             <Select

@@ -77,7 +77,9 @@ service cloud.firestore {
 
     function sessionFieldsPinned() {
       return request.resource.data.get('sessionId', null) == resource.data.get('sessionId', null)
-        && request.resource.data.get('participantIds', []) == resource.data.get('participantIds', []);
+        && request.resource.data.get('participantIds', []) == resource.data.get('participantIds', [])
+        && request.resource.data.get('sessionStartedBy', null) == resource.data.get('sessionStartedBy', null)
+        && request.resource.data.get('sessionStartedAt', null) == resource.data.get('sessionStartedAt', null);
     }
 
     function isLiveCompanionStart() {
@@ -92,6 +94,8 @@ service cloud.firestore {
       return request.resource.data.userId is string
         && request.resource.data.userId != request.auth.uid
         && targetCanWrite(bandId, request.resource.data.userId)
+        && request.resource.data.get('sessionStartedBy', request.auth.uid) == request.auth.uid
+        && request.resource.data.get('sessionStartedAt', request.time) == request.time
         && request.resource.data.sessionId is string
         && request.resource.data.sessionId.size() > 0
         && request.resource.data.participantIds is list
@@ -133,6 +137,51 @@ service cloud.firestore {
     // photo) is denormalized onto the band member document instead.
     match /users/{userId} {
       allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/notificationState/{documentId} {
+      allow read: if isSignedIn() && request.auth.uid == userId && documentId == 'preferences';
+      allow create, update: if isSignedIn() && request.auth.uid == userId
+        && documentId == 'preferences'
+        && request.resource.data.keys().hasOnly(['leadDays'])
+        && (request.resource.data.leadDays == null
+          || (request.resource.data.leadDays is int
+            && request.resource.data.leadDays >= 0 && request.resource.data.leadDays <= 30));
+    }
+
+    match /users/{userId}/pushDevices/{deviceId} {
+      function ownsDevice() {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+
+      function validDevice() {
+        let data = request.resource.data;
+        return deviceId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+          && data.keys().hasOnly(['endpoint', 'p256dh', 'auth', 'kinds', 'createdAt', 'enabled'])
+          && data.endpoint is string && data.endpoint.size() <= 2048
+          && data.endpoint.matches('^https://[^ /]+/[^ ]+$')
+          && data.p256dh is string && data.p256dh.matches('^[A-Za-z0-9_-]{80,90}={0,2}$')
+          && data.auth is string && data.auth.matches('^[A-Za-z0-9_-]{20,24}={0,2}$')
+          && data.kinds is list && data.kinds.size() <= 6 && data.kinds.toSet().size() == data.kinds.size()
+          && data.kinds.hasOnly(['task_assigned', 'task_released', 'task_due', 'project_due', 'session_started', 'payout_recorded'])
+          && data.enabled is bool
+          && data.createdAt is timestamp;
+      }
+
+      allow read, delete: if ownsDevice();
+      allow create: if ownsDevice() && validDevice()
+        && request.resource.data.createdAt == request.time;
+      allow update: if ownsDevice() && validDevice()
+        && (request.resource.data.createdAt == request.time
+          || (request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kinds', 'enabled'])));
+    }
+
+    match /users/{userId}/notificationReads/{noticeId} {
+      allow read: if isSignedIn() && request.auth.uid == userId;
+      allow create, update: if isSignedIn() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['readAt'])
+        && request.resource.data.readAt == request.time;
     }
 
     // ---- invite code lookup ------------------------------------------------
@@ -242,9 +291,26 @@ service cloud.firestore {
             exists(/databases/$(database)/documents/bands/$(bandId)/projects/$(projectId)));
       }
 
+      function validMaterialLink(value) {
+        return value is string && value.size() <= 2048 && value.matches('https?://[^\\s]+');
+      }
+
+      function validMaterialLinks(links) {
+        return links is list && links.size() <= 8
+          && (links.size() < 1 || validMaterialLink(links[0]))
+          && (links.size() < 2 || validMaterialLink(links[1]))
+          && (links.size() < 3 || validMaterialLink(links[2]))
+          && (links.size() < 4 || validMaterialLink(links[3]))
+          && (links.size() < 5 || validMaterialLink(links[4]))
+          && (links.size() < 6 || validMaterialLink(links[5]))
+          && (links.size() < 7 || validMaterialLink(links[6]))
+          && (links.size() < 8 || validMaterialLink(links[7]));
+      }
+
       function validTask(data) {
         return data.title is string && data.title.trim().size() > 0 && data.title.size() <= 250
           && data.description is string && data.description.size() <= 10000
+          && validMaterialLinks(data.get('materialLinks', []))
           && data.status in ['todo', 'in_progress', 'done']
           && data.priority in ['low', 'medium', 'high']
           && (data.get('dueDate', null) == null || data.dueDate is timestamp)
@@ -252,6 +318,8 @@ service cloud.firestore {
           && data.assignedTo.size() == data.assignedTo.toSet().size()
           && data.get('dependencies', []) is list
           && data.get('responses', {}) is map
+          && data.get('assignmentNoticeKeys', {}) is map
+          && data.assignedTo.hasAll(data.get('assignmentNoticeKeys', {}).keys())
           && data.get('legacyAssigneeIds', []) is list
           && data.get('closedAssigneeIds', []) is list
           && data.assignedTo.hasAll(data.get('responses', {}).keys())
@@ -268,14 +336,27 @@ service cloud.firestore {
       function validTaskCreate(projectId) {
         let data = request.resource.data;
         return taskWriter(projectId) && validTask(data)
-          && data.keys().hasOnly(['title', 'description', 'status', 'assignedTo',
+          && data.keys().hasOnly(['title', 'description', 'materialLinks', 'status', 'assignedTo',
             'dueDate', 'priority', 'dependencies', 'responses', 'legacyAssigneeIds',
-            'closedAssigneeIds', 'bandId', 'projectId', 'createdBy', 'createdAt'])
+            'closedAssigneeIds', 'assignmentNoticeKeys', 'completedAt', 'bandId', 'projectId', 'createdBy', 'createdAt'])
           && data.bandId == bandId && data.projectId == projectId
           && data.createdBy == request.auth.uid && data.createdAt is timestamp
+          && validTaskCompletion({}, data)
           && data.responses is map && data.get('legacyAssigneeIds', []).size() == 0
           && (data.status == 'done' || data.get('closedAssigneeIds', []).size() == 0)
           && validSelfAssignment(data.responses.keys().toSet(), data.responses, data.assignedTo);
+      }
+
+      function validTaskCompletion(before, after) {
+        let hadField = before.keys().hasAny(['completedAt']);
+        let hasField = after.keys().hasAny(['completedAt']);
+        let wasDone = before.get('status', null) == 'done';
+        let isDone = after.status == 'done';
+        return !hadField && !hasField || hasField && (
+          (!isDone && after.completedAt == null)
+          || (isDone && !wasDone && after.completedAt == request.time)
+          || (isDone && wasDone && hadField && after.completedAt == before.completedAt)
+        );
       }
 
       function validTaskEdit(before, after) {
@@ -288,9 +369,14 @@ service cloud.firestore {
           before.keys().hasAny(['responses']) ? [] : before.assignedTo).toSet();
         let oldClosed = before.get('closedAssigneeIds', []).toSet();
         let closed = after.get('closedAssigneeIds', []).toSet();
-        return after.diff(before).affectedKeys().hasOnly(['title', 'description',
+        let noticeKeys = after.get('assignmentNoticeKeys', {}).diff(before.get('assignmentNoticeKeys', {}));
+        return after.diff(before).affectedKeys().hasOnly(['title', 'description', 'materialLinks',
           'status', 'assignedTo', 'dueDate', 'priority', 'dependencies', 'responses',
-          'legacyAssigneeIds', 'closedAssigneeIds'])
+          'legacyAssigneeIds', 'closedAssigneeIds', 'assignmentNoticeKeys', 'completedAt'])
+          && validTaskCompletion(before, after)
+          && noticeKeys.changedKeys().size() == 0
+          && noticeKeys.addedKeys().hasOnly(newIds.difference(oldIds))
+          && noticeKeys.removedKeys().hasOnly(oldIds.difference(newIds))
           && delta.changedKeys().size() == 0
           && delta.removedKeys().hasOnly(oldIds.difference(newIds))
           && validSelfAssignment(delta.addedKeys(), responses, newIds.difference(oldIds))
@@ -424,8 +510,47 @@ service cloud.firestore {
       }
 
       // ---- payouts ---------------------------------------------------------
-      // Frozen snapshots. Admin read/create only. No update or delete in v1,
-      // including by admins: reversing a payout is a future feature.
+      match /notifications/{noticeId} {
+        function sessionNotice(data) {
+          let path = /databases/$(database)/documents/bands/$(bandId)/timeEntries/$(data.sourceId);
+          let entry = getAfter(path).data;
+          return canWrite(bandId)
+            && entry.userId == data.userId && entry.userId != request.auth.uid
+            && entry.sessionStartedBy == request.auth.uid
+            && entry.sessionStartedAt == entry.createdAt && entry.startTime == entry.createdAt
+            && entry.sessionStartedAt <= request.time
+            && entry.sessionStartedAt > request.time - duration.value(1, 'm')
+            && entry.endTime == null && entry.sessionId is string
+            && entry.participantIds.hasAll([request.auth.uid, data.userId]);
+        }
+
+        function payoutNotice(data) {
+          let path = /databases/$(database)/documents/bands/$(bandId)/payouts/$(data.sourceId);
+          let payout = getAfter(path).data;
+          let entryPath = /databases/$(database)/documents/bands/$(bandId)/timeEntries/$(payout.notificationEntryId);
+          let entry = get(entryPath).data;
+          return isAdmin(bandId) && !exists(path)
+            && payout.userId == data.userId && payout.createdBy == request.auth.uid
+            && payout.createdAt == request.time
+            && entry.userId == data.userId && entry.endTime is timestamp
+            && entry.get('payoutId', null) == null
+            && getAfter(entryPath).data.payoutId == data.sourceId;
+        }
+
+        allow read: if isMember(bandId) && exists(bandRef(bandId))
+          && resource.data.userId == request.auth.uid;
+        allow create: if isSignedIn()
+          && request.resource.data.keys().hasOnly(['kind', 'userId', 'createdAt', 'sourceId'])
+          && request.resource.data.userId is string
+          && request.resource.data.sourceId is string
+          && request.resource.data.sourceId.size() > 0
+          && request.resource.data.createdAt == request.time
+          && noticeId == request.resource.data.kind + '_' + request.resource.data.sourceId
+          && ((request.resource.data.kind == 'session_started' && sessionNotice(request.resource.data))
+            || (request.resource.data.kind == 'payout_recorded' && payoutNotice(request.resource.data)));
+      }
+
+      // Frozen snapshots. Admin read/create only.
       match /payouts/{payoutId} {
         allow read: if isAdmin(bandId);
         allow create: if isAdmin(bandId)
