@@ -16,7 +16,7 @@ import type { DateRange } from "@/lib/dates";
  * Ranged queries filter only on `startTime` and apply `userId` in memory.
  * Combining both in Firestore needs a composite index; when that query
  * failed, the Zeiten page showed an empty period with no error. Un-ranged
- * `userId` queries (dashboard last-six) still go to Firestore so `limit()`
+ * `userId` queries (recent dashboard entries) still go to Firestore so `limit()`
  * applies to that user. That combination is declared in firestore.indexes.json.
  * The emulator does not enforce indexes, so a missing declaration only ever
  * fails against a real project.
@@ -52,7 +52,7 @@ export function useTimeEntries({
     const ranged = fromMs !== undefined && toMs !== undefined;
 
     // Keep the Firestore `userId` clause only for un-ranged queries like the
-    // dashboard's last-six, where a `limit()` would otherwise pick the whole
+    // dashboard's recent entries, where a `limit()` would otherwise pick the whole
     // band's newest entries. Owner filtering for a date range happens below.
     if (userId && !ranged) constraints.push(where("userId", "==", userId));
     if (fromMs !== undefined && toMs !== undefined) {
@@ -61,7 +61,7 @@ export function useTimeEntries({
     }
     constraints.push(orderBy("startTime", "desc"));
     // `max` is a real `limit()`, not a client-side slice. Without it the
-    // dashboard's "last six entries" would open a live listener over the user's
+    // dashboard's recent entries would open a live listener over the user's
     // entire history and throw almost all of it away, and that cost grows with
     // every entry the band ever records.
     if (max) constraints.push(limit(max));

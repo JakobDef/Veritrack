@@ -21,7 +21,11 @@ import { useBand } from "@/providers/BandProvider";
 import { useLastProject } from "@/hooks/useLastProject";
 import { useProjects } from "@/hooks/useProjects";
 import { useTimeEntries } from "@/hooks/useTimeEntries";
-import { DashboardTasks } from "@/components/dashboard/DashboardTasks";
+import {
+  DashboardTasks,
+  UnassignedTasks,
+  useDashboardTasks,
+} from "@/components/dashboard/DashboardTasks";
 import { deleteEntry, startTimer } from "@/lib/data/timeEntries";
 import { dayRange, formatDateShort, weekRange } from "@/lib/dates";
 import { formatDuration, formatTimeOfDay } from "@/lib/time";
@@ -111,8 +115,10 @@ function DashboardContent() {
   } = useTimeEntries({
     bandId: activeBandId,
     userId: user?.uid,
+    // Keep six entries for the edit form’s overlap check. Show only four below.
     max: 6,
   });
+  const dashboard = useDashboardTasks(activeBandId, user?.uid ?? null);
   const activeProjects = projects.filter((project) => project.status === "active").length;
 
   async function restartEntry(entry: TimeEntry) {
@@ -192,118 +198,124 @@ function DashboardContent() {
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        {user && activeBandId ? <DashboardTasks bandId={activeBandId} userId={user.uid} /> : null}
-        <Card>
-          <CardHeader>
-            <CardTitle>Gerade live</CardTitle>
-          </CardHeader>
-          <CardBody className="pt-4">
-            <TeamActivity />
-          </CardBody>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader className="flex-row items-center justify-between">
-          <CardTitle>Zuletzt erfasst</CardTitle>
-          <Link
-            href="/time"
-            className="text-muted hover:text-accent text-xs underline-offset-4 hover:underline"
-          >
-            Ganze Historie
-          </Link>
-        </CardHeader>
-        <CardBody className="pt-4">
-          {recentError ? (
-            <p role="alert" className="text-danger text-sm">
-              Die Zeiteinträge konnten nicht geladen werden.
-            </p>
-          ) : recentLoading ? (
-            <SkeletonList rows={3} />
-          ) : recent.length === 0 ? (
-            <EmptyState
-              compact
-              icon={Timer}
-              title="Noch nichts erfasst"
-              description="Starte oben den Timer, und dein erster Eintrag erscheint hier."
-            />
-          ) : (
-            <ul className="flex flex-col">
-              {recent.map((entry) => {
-                const project = entry.projectId ? byId.get(entry.projectId) : undefined;
-                const running = entry.endTime === null;
-                const editable = canEditTimeEntry(entry, member);
-                const openable = editable && !running;
-                return (
-                  <li
-                    key={entry.id}
-                    className="group hover:bg-surface-2 -mx-2 flex items-center gap-3 rounded-md px-2 py-2.5"
-                  >
-                    <EntryOpenTarget
-                      openable={openable}
-                      label={`Eintrag bearbeiten: ${timeEntryProjectName(entry.projectId, project)}`}
-                      onOpen={() => {
-                        setFormEntry(entry);
-                        setFormOpen(true);
-                      }}
-                    >
-                      <span
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: roleColorVar(project?.color) }}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">
-                          {timeEntryProjectName(entry.projectId, project)}
-                          {entry.description ? (
-                            <span className="text-muted"> · {entry.description}</span>
+        <div className="flex min-w-0 flex-col gap-5">
+          <Card>
+            <CardHeader className="flex-row items-center justify-between">
+              <CardTitle>Zuletzt erfasst</CardTitle>
+              <Link
+                href="/time"
+                className="text-muted hover:text-accent text-xs underline-offset-4 hover:underline"
+              >
+                Ganze Historie
+              </Link>
+            </CardHeader>
+            <CardBody className="pt-4">
+              {recentError ? (
+                <p role="alert" className="text-danger text-sm">
+                  Die Zeiteinträge konnten nicht geladen werden.
+                </p>
+              ) : recentLoading ? (
+                <SkeletonList rows={3} />
+              ) : recent.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={Timer}
+                  title="Noch nichts erfasst"
+                  description="Starte oben den Timer, und dein erster Eintrag erscheint hier."
+                />
+              ) : (
+                <ul className="flex flex-col">
+                  {recent.slice(0, 4).map((entry) => {
+                    const project = entry.projectId ? byId.get(entry.projectId) : undefined;
+                    const running = entry.endTime === null;
+                    const editable = canEditTimeEntry(entry, member);
+                    const openable = editable && !running;
+                    return (
+                      <li
+                        key={entry.id}
+                        className="group hover:bg-surface-2 -mx-2 flex items-center gap-3 rounded-md px-2 py-2"
+                      >
+                        <EntryOpenTarget
+                          openable={openable}
+                          label={`Eintrag bearbeiten: ${timeEntryProjectName(entry.projectId, project)}`}
+                          onOpen={() => {
+                            setFormEntry(entry);
+                            setFormOpen(true);
+                          }}
+                        >
+                          <span
+                            className="size-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: roleColorVar(project?.color) }}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm">
+                              {timeEntryProjectName(entry.projectId, project)}
+                              {entry.description ? (
+                                <span className="text-muted"> · {entry.description}</span>
+                              ) : null}
+                            </span>
+                            <span className="text-faint block text-xs">
+                              {formatDateShort(entry.startTime)} ·{" "}
+                              {formatTimeOfDay(entry.startTime)}
+                              {entry.endTime ? ` - ${formatTimeOfDay(entry.endTime)}` : ""}
+                            </span>
+                          </span>
+                          {running ? (
+                            <Badge tone="accent">läuft</Badge>
+                          ) : (
+                            <span className="tabular shrink-0 font-mono text-sm">
+                              {formatDuration(entry.duration)}
+                            </span>
+                          )}
+                        </EntryOpenTarget>
+                        <span className="flex shrink-0 items-center gap-0.5">
+                          {!running && can.trackTime && entry.description.trim() ? (
+                            <button
+                              type="button"
+                              onClick={() => void restartEntry(entry)}
+                              disabled={restartingId !== null}
+                              aria-label={`Weitertracken: ${entry.description}`}
+                              title="Mit denselben Angaben weitertracken"
+                              className="text-faint hover:text-accent hover:bg-accent-soft rounded-sm p-1 disabled:opacity-50"
+                            >
+                              <Play className="size-3.5 fill-current" aria-hidden />
+                            </button>
+                          ) : null}
+                          {editable ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              iconOnly
+                              aria-label="Eintrag löschen"
+                              className="hover:text-danger md:opacity-0 md:transition-opacity md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+                              onClick={() => setPendingDelete(entry)}
+                            >
+                              <Trash2 className="size-3.5" aria-hidden />
+                            </Button>
                           ) : null}
                         </span>
-                        <span className="text-faint block text-xs">
-                          {formatDateShort(entry.startTime)} · {formatTimeOfDay(entry.startTime)}
-                          {entry.endTime ? ` - ${formatTimeOfDay(entry.endTime)}` : ""}
-                        </span>
-                      </span>
-                      {running ? (
-                        <Badge tone="accent">läuft</Badge>
-                      ) : (
-                        <span className="tabular shrink-0 font-mono text-sm">
-                          {formatDuration(entry.duration)}
-                        </span>
-                      )}
-                    </EntryOpenTarget>
-                    <span className="flex shrink-0 items-center gap-0.5">
-                      {!running && can.trackTime && entry.description.trim() ? (
-                        <button
-                          type="button"
-                          onClick={() => void restartEntry(entry)}
-                          disabled={restartingId !== null}
-                          aria-label={`Weitertracken: ${entry.description}`}
-                          title="Mit denselben Angaben weitertracken"
-                          className="text-faint hover:text-accent hover:bg-accent-soft rounded-sm p-1 disabled:opacity-50"
-                        >
-                          <Play className="size-3.5 fill-current" aria-hidden />
-                        </button>
-                      ) : null}
-                      {editable ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          iconOnly
-                          aria-label="Eintrag löschen"
-                          className="hover:text-danger md:opacity-0 md:transition-opacity md:group-focus-within:opacity-100 md:group-hover:opacity-100"
-                          onClick={() => setPendingDelete(entry)}
-                        >
-                          <Trash2 className="size-3.5" aria-hidden />
-                        </Button>
-                      ) : null}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardBody>
-      </Card>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+
+          <DashboardTasks dashboard={dashboard} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Gerade live</CardTitle>
+            </CardHeader>
+            <CardBody className="pt-4">
+              <TeamActivity />
+            </CardBody>
+          </Card>
+          <UnassignedTasks dashboard={dashboard} />
+        </div>
+      </div>
 
       {activeBandId && user ? (
         <ManualEntryForm

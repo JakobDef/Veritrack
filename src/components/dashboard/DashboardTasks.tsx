@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ListTodo } from "lucide-react";
+import { ChevronDown, ListTodo } from "lucide-react";
 import { TaskDependencies, taskHref, useTaskContext } from "@/components/tasks/TaskContext";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -11,14 +11,14 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { SkeletonList } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
-import { moveTask, respondToTask } from "@/lib/data/tasks";
+import { respondToTask } from "@/lib/data/tasks";
 import { formatDateShort } from "@/lib/dates";
 import { formatTaskDueDate, taskDueDay } from "@/lib/taskDates";
 import { useBandTaskToday } from "@/hooks/useBandTaskToday";
 import { personalDashboard } from "@/lib/personalDashboard";
 import { taskKey } from "@/lib/taskGraph";
 import { useBand } from "@/providers/BandProvider";
-import { TASK_PRIORITY_LABELS, TASK_STATUS_LABELS, type Task } from "@/types/models";
+import { type Task } from "@/types/models";
 
 type TaskContext = ReturnType<typeof useTaskContext>;
 type DashboardModel = ReturnType<typeof personalDashboard>;
@@ -49,7 +49,8 @@ function TaskRow({
   const [showDecline, setShowDecline] = useState(false);
   const [reason, setReason] = useState("");
   const blocked = insight.blockers.length > 0;
-  const due = insight.dueDate ?? task.dueDate;
+  const due = insight.dueDate;
+  const day = due && taskDueDay(due);
 
   async function mutate(action: () => Promise<void>) {
     if (busy) return;
@@ -67,76 +68,64 @@ function TaskRow({
 
   return (
     <li className="border-border flex flex-col gap-2 border-b py-3 last:border-b-0">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <Link className="wrap-anywhere text-sm font-medium hover:underline" href={taskHref(task)}>
-            {task.title}
-          </Link>
-          <p className="text-muted wrap-anywhere text-xs">{projectName(task, context)}</p>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          <Badge tone={blocked ? "warning" : "neutral"}>
-            {blocked ? "Blockiert" : TASK_STATUS_LABELS[task.status]}
-          </Badge>
-          {insight.priority === "high" ? (
-            <Badge tone="danger">{TASK_PRIORITY_LABELS.high}</Badge>
-          ) : null}
-          {due ? (
-            <Badge tone={taskDueDay(due) < today ? "warning" : "neutral"}>
-              {formatTaskDueDate(due)}
-            </Badge>
-          ) : null}
-        </div>
-      </div>
-      <TaskDependencies task={task} context={context} />
-      {canEdit ? (
+      <Link href={taskHref(task)} className="group flex items-start justify-between gap-3">
+        <span className="min-w-0 wrap-anywhere">
+          <span className="block text-sm font-medium group-hover:underline">{task.title}</span>
+          <span className="text-muted block text-xs">
+            {projectName(task, context)}
+            {blocked ? " · Blockiert" : task.status === "in_progress" ? " · In Arbeit" : ""}
+            {insight.priority === "high" ? (
+              <span className="text-warning"> · Hohe Priorität</span>
+            ) : null}
+          </span>
+        </span>
+        {due && day ? (
+          <span className="flex shrink-0 flex-col items-end gap-0.5">
+            {day <= today ? (
+              <Badge tone={day < today ? "danger" : "warning"}>
+                {day < today ? "Überfällig" : "Heute"}
+              </Badge>
+            ) : null}
+            {day !== today ? (
+              <span className="text-muted text-xs">{formatTaskDueDate(due)}</span>
+            ) : null}
+          </span>
+        ) : (
+          <span className="text-muted shrink-0 text-xs">Ohne Frist</span>
+        )}
+      </Link>
+      {blocked || insight.dependents.length ? (
+        <details className="text-muted wrap-anywhere text-xs">
+          <summary className="hover:text-text cursor-pointer">
+            {blocked
+              ? `Wartet auf ${insight.blockers.length} ${insight.blockers.length === 1 ? "Aufgabe" : "Aufgaben"}`
+              : insight.dueSource
+                ? "Vererbte Frist"
+                : "Abhängigkeiten"}
+          </summary>
+          <TaskDependencies task={task} context={context} />
+        </details>
+      ) : null}
+      {canEdit && pending ? (
         <div className="flex flex-wrap items-center gap-2">
-          {pending ? (
-            <>
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  void mutate(() => respondToTask(task.bandId, task.projectId, task.id, "accepted"))
-                }
-              >
-                Annehmen
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                aria-expanded={showDecline}
-                onClick={() => setShowDecline(!showDecline)}
-              >
-                Ablehnen
-              </Button>
-            </>
-          ) : null}
-          {task.status === "todo" ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                void mutate(() => moveTask(task.bandId, task.projectId, task.id, "in_progress"))
-              }
-            >
-              In Arbeit setzen
-            </Button>
-          ) : null}
-          {!blocked ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                void mutate(() => moveTask(task.bandId, task.projectId, task.id, "done"))
-              }
-            >
-              Fertig melden
-            </Button>
-          ) : null}
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              void mutate(() => respondToTask(task.bandId, task.projectId, task.id, "accepted"))
+            }
+          >
+            Annehmen
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            aria-expanded={showDecline}
+            onClick={() => setShowDecline(!showDecline)}
+          >
+            Ablehnen
+          </Button>
         </div>
       ) : null}
       {canEdit && pending && showDecline ? (
@@ -223,7 +212,7 @@ function Relations({
   );
 }
 
-export function DashboardTasks({ bandId, userId }: { bandId: string; userId: string }) {
+export function useDashboardTasks(bandId: string | null, userId: string | null) {
   const today = useBandTaskToday();
   const { members, membersLoading, membersError, can } = useBand();
   const context = useTaskContext(bandId);
@@ -232,33 +221,129 @@ export function DashboardTasks({ bandId, userId }: { bandId: string; userId: str
     () => personalDashboard({ tasks, projects: projects.projects, members, userId, today }),
     [tasks, projects.projects, members, userId, today],
   );
+  return {
+    today,
+    context,
+    model,
+    canEdit: can.editTask,
+    loading: context.loading || membersLoading,
+    error: membersError
+      ? "Die Mitglieder konnten nicht geladen werden."
+      : context.error
+        ? "Die Aufgaben konnten nicht geladen werden."
+        : null,
+  };
+}
+
+type Dashboard = ReturnType<typeof useDashboardTasks>;
+
+function TaskCard({
+  dashboard,
+  title,
+  items,
+  preview = 4,
+  pending = false,
+}: {
+  dashboard: Dashboard;
+  title: string;
+  items: TaskItem[];
+  preview?: number;
+  pending?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const { context, today, canEdit, error, loading } = dashboard;
+  const overdue = items.filter(
+    ({ insight }) => insight.dueDate && taskDueDay(insight.dueDate) < today,
+  ).length;
+  const dueToday = items.filter(
+    ({ insight }) => insight.dueDate && taskDueDay(insight.dueDate) === today,
+  ).length;
+  const remaining = items.length - preview;
+  const visible = expanded ? items : items.slice(0, preview);
+  return (
+    <Card>
+      <CardHeader className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
+        <CardTitle>{title}</CardTitle>
+        {!loading && !error ? (
+          <>
+            <Badge>{items.length}</Badge>
+            {overdue ? (
+              <span className="text-danger text-xs font-medium">{overdue} überfällig</span>
+            ) : null}
+            {dueToday ? (
+              <span className="text-warning text-xs font-medium">{dueToday} heute</span>
+            ) : null}
+          </>
+        ) : null}
+      </CardHeader>
+      <CardBody className="pt-2 pb-3">
+        {error ? (
+          <p role="alert" className="text-danger text-sm">
+            {error}
+          </p>
+        ) : loading ? (
+          <div role="status" aria-label="Aufgaben werden geladen">
+            <SkeletonList rows={3} />
+          </div>
+        ) : items.length === 0 ? (
+          <p className="text-muted pb-2 text-sm">Keine offenen Aufgaben ohne Zuweisung.</p>
+        ) : (
+          <>
+            {visible.length ? (
+              <ul>
+                {visible.map((item) => (
+                  <TaskRow
+                    key={taskKey(item.task.projectId, item.task.id)}
+                    item={item}
+                    context={context}
+                    pending={pending}
+                    canEdit={canEdit}
+                    today={today}
+                  />
+                ))}
+              </ul>
+            ) : null}
+            {remaining > 0 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="w-full text-accent"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded
+                  ? "Weniger anzeigen"
+                  : preview
+                    ? `Mehr anzeigen (+${remaining})`
+                    : "Aufgaben anzeigen"}
+                <span className="sr-only"> · {title}</span>
+                <ChevronDown className={expanded ? "size-4 rotate-180" : "size-4"} aria-hidden />
+              </Button>
+            ) : null}
+          </>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
+export function UnassignedTasks({ dashboard }: { dashboard: Dashboard }) {
+  return (
+    <TaskCard dashboard={dashboard} title="Nicht zugewiesen" items={dashboard.model.unassigned} />
+  );
+}
+
+export function DashboardTasks({ dashboard }: { dashboard: Dashboard }) {
+  const { model, context, error, loading, canEdit } = dashboard;
   const { pending, due, blocked, upcoming, waitingOn, waitingForMe, ledProjects } = model;
-  const groups = [
-    { key: "pending", title: "Offene Bestätigungen", items: pending },
-    {
-      key: "due",
-      title: "Fällige Aufgaben",
-      items: due.filter(({ insight }) => insight.blockers.length === 0),
-    },
-    {
-      key: "blocked",
-      title: "Blockierte Aufgaben",
-      items: blocked.filter(({ task }) => task.responses[userId]?.status !== "pending"),
-    },
-    {
-      key: "upcoming",
-      title: "Anstehend oder ohne Termin",
-      items: upcoming.filter(({ insight }) => insight.blockers.length === 0),
-    },
-  ];
-  const hasTasks = groups.some(({ items }) => items.length > 0);
+  const hasTasks = due.length || pending.length || upcoming.length || blocked.length;
 
   return (
-    <Card className="min-w-0">
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-        <CardTitle>Meine Aufgaben</CardTitle>
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Meine Aufgaben</h2>
         <div className="flex flex-wrap gap-3 text-xs">
-          {can.editTask ? (
+          {canEdit ? (
             <Link className="hover:underline" href="/tasks?new=1">
               Aufgabe anfragen
             </Link>
@@ -267,97 +352,109 @@ export function DashboardTasks({ bandId, userId }: { bandId: string; userId: str
             Alle meine Aufgaben
           </Link>
         </div>
-      </CardHeader>
-      <CardBody className="flex flex-col gap-5 pt-4">
-        {context.error || membersError ? (
-          <p role="alert" className="text-danger text-sm">
-            {membersError
-              ? "Die Mitglieder konnten nicht geladen werden."
-              : "Die Aufgaben konnten nicht geladen werden."}
-          </p>
-        ) : context.loading || membersLoading ? (
-          <div role="status" aria-label="Aufgaben werden geladen">
-            <SkeletonList rows={3} />
-          </div>
-        ) : (
-          <>
-            {hasTasks ? (
-              groups
-                .filter(({ items }) => items.length > 0)
-                .map(({ key, title, items }) => (
-                  <section key={key}>
-                    <h4 className="text-sm font-semibold">{title}</h4>
-                    <ul>
-                      {items.map((item) => (
-                        <TaskRow
-                          key={taskKey(item.task.projectId, item.task.id)}
-                          item={item}
-                          context={context}
-                          pending={key === "pending"}
-                          canEdit={can.editTask}
-                          today={today}
-                        />
-                      ))}
-                    </ul>
-                  </section>
-                ))
-            ) : (
+      </div>
+      {error ? (
+        <p role="alert" className="text-danger text-sm">
+          {error}
+        </p>
+      ) : loading ? (
+        <div role="status" aria-label="Aufgaben werden geladen">
+          <SkeletonList rows={3} />
+        </div>
+      ) : (
+        <>
+          {!hasTasks ? (
+            <Card>
               <EmptyState
                 compact
                 icon={ListTodo}
                 title="Keine offenen Aufgaben"
                 description="Dir ist gerade keine offene Aufgabe zugewiesen."
               />
-            )}
-            <Relations
-              heading="Auf wen warte ich?"
-              relations={waitingOn}
-              context={context}
-              direction="on"
+            </Card>
+          ) : null}
+          {due.length ? (
+            <TaskCard dashboard={dashboard} title="Bis in 7 Tagen fällig" items={due} />
+          ) : null}
+          {pending.length ? (
+            <TaskCard
+              dashboard={dashboard}
+              title="Offene Bestätigungen"
+              items={pending}
+              preview={2}
+              pending
             />
-            <Relations
-              heading="Wer wartet auf mich?"
-              relations={waitingForMe}
-              context={context}
-              direction="for"
-            />
-            {ledProjects.length ? (
-              <section className="flex flex-col gap-2">
-                <h4 className="text-sm font-semibold">Meine Projekte</h4>
-                {ledProjects.map(({ project, risks, isDue }) => (
-                  <div key={project.id} className="wrap-anywhere text-sm">
-                    <Link href={`/projects/${project.id}`} className="font-medium hover:underline">
-                      {project.name}
-                    </Link>
-                    {project.dueDate ? (
-                      <p className={isDue ? "text-warning text-xs" : "text-muted text-xs"}>
-                        Projektfrist {formatDateShort(project.dueDate)}
-                      </p>
-                    ) : null}
-                    {risks.length ? (
-                      <ul className="text-muted mt-1 flex flex-col gap-2 text-xs">
-                        {risks.map(({ task, insight }) => (
-                          <li key={taskKey(task.projectId, task.id)}>
-                            <Link href={taskHref(task)} className="hover:underline">
-                              {task.title}
-                            </Link>
-                            {insight.blockers.length ? " · Blockiert" : ""}
-                            {insight.priority === "high" ? " · Hohe Priorität" : ""}
-                            {insight.dueDate ? ` · ${formatTaskDueDate(insight.dueDate)}` : ""}
-                            <TaskDependencies task={task} context={context} />
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="text-muted text-xs">Keine offenen Risiken.</p>
-                    )}
-                  </div>
-                ))}
-              </section>
-            ) : null}
-          </>
-        )}
-      </CardBody>
-    </Card>
+          ) : null}
+          {upcoming.length ? (
+            <TaskCard dashboard={dashboard} title="Anstehend" items={upcoming} />
+          ) : null}
+          {blocked.length ? (
+            <TaskCard dashboard={dashboard} title="Blockiert" items={blocked} preview={0} />
+          ) : null}
+          {waitingOn.length || waitingForMe.length || ledProjects.length ? (
+            <Card>
+              <details className="p-5">
+                <summary className="cursor-pointer text-sm font-semibold">
+                  Abhängigkeiten und Projekte
+                </summary>
+                <div className="mt-4 flex flex-col gap-5">
+                  <Relations
+                    heading="Auf wen warte ich?"
+                    relations={waitingOn}
+                    context={context}
+                    direction="on"
+                  />
+                  <Relations
+                    heading="Wer wartet auf mich?"
+                    relations={waitingForMe}
+                    context={context}
+                    direction="for"
+                  />
+                  {ledProjects.length ? (
+                    <section className="flex flex-col gap-2">
+                      <h4 className="text-sm font-semibold">Meine Projekte</h4>
+                      {ledProjects.map(({ project, risks, isDue }) => (
+                        <div key={project.id} className="wrap-anywhere text-sm">
+                          <Link
+                            href={`/projects/${project.id}`}
+                            className="font-medium hover:underline"
+                          >
+                            {project.name}
+                          </Link>
+                          {project.dueDate ? (
+                            <p className={isDue ? "text-warning text-xs" : "text-muted text-xs"}>
+                              Projektfrist {formatDateShort(project.dueDate)}
+                            </p>
+                          ) : null}
+                          {risks.length ? (
+                            <ul className="text-muted mt-1 flex flex-col gap-2 text-xs">
+                              {risks.map(({ task, insight }) => (
+                                <li key={taskKey(task.projectId, task.id)}>
+                                  <Link href={taskHref(task)} className="hover:underline">
+                                    {task.title}
+                                  </Link>
+                                  {insight.blockers.length ? " · Blockiert" : ""}
+                                  {insight.priority === "high" ? " · Hohe Priorität" : ""}
+                                  {insight.dueDate
+                                    ? ` · ${formatTaskDueDate(insight.dueDate)}`
+                                    : ""}
+                                  <TaskDependencies task={task} context={context} />
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-muted text-xs">Keine offenen Risiken.</p>
+                          )}
+                        </div>
+                      ))}
+                    </section>
+                  ) : null}
+                </div>
+              </details>
+            </Card>
+          ) : null}
+        </>
+      )}
+    </section>
   );
 }

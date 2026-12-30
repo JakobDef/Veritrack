@@ -121,6 +121,75 @@ describe("personalDashboard", () => {
     expect(result.pending.map(({ task }) => task.id)).toEqual([pending.id]);
     expect(result.upcoming).toEqual([]);
     expect(result.waitingOn[0]?.people).toEqual([]);
+    expect(result.blocked).toEqual([]);
+    expect(result.unassigned.map(({ task }) => task.id)).toEqual(["Abgelehnt", unstaffed.id]);
+  });
+
+  it("orders by deadline before priority and includes the seventh day across a year change", () => {
+    const mine = (id: string, day: string | null, priority: Task["priority"] = "low") =>
+      task(id, {
+        assignedTo: ["Alex"],
+        dueDate: day ? new Date(day + "T12:00:00Z") : null,
+        priority,
+      });
+    const result = personalDashboard({
+      tasks: [
+        mine("Ohne Frist", null, "high"),
+        mine("Später", "2027-01-03", "high"),
+        mine("Tag 8", "2027-01-02"),
+        mine("Tag 7", "2027-01-01", "high"),
+        mine("Heute", "2026-12-25"),
+        mine("Wichtig", "2026-12-25", "high"),
+        mine("Überfällig", "2026-12-24"),
+      ],
+      projects,
+      members,
+      userId: "Alex",
+      today: "2026-12-25",
+    });
+    expect(result.due.map(({ task }) => task.id)).toEqual([
+      "Überfällig",
+      "Wichtig",
+      "Heute",
+      "Tag 7",
+    ]);
+    expect(result.upcoming.map(({ task }) => task.id)).toEqual(["Tag 8", "Später", "Ohne Frist"]);
+    expect(result.ledProjects[0]?.risks).toEqual([]);
+  });
+
+  it("shows each personal task once and keeps only open work without a responsible writer in unassigned", () => {
+    const result = run("Alex", [
+      task("Ohne", { priority: "high" }),
+      task("Erledigt", { status: "done" }),
+      task("Übernommen", { assignedTo: ["Sam"] }),
+      task("Angefragt", {
+        assignedTo: ["Sam"],
+        responses: { Sam: { status: "pending", reason: "" } },
+      }),
+      task("Geschlossen", {
+        assignedTo: ["Sam"],
+        responses: { Sam: { status: "closed", reason: "" } },
+        dueDate: friday,
+      }),
+      task("Blockiert", {
+        assignedTo: ["Alex"],
+        dueDate: friday,
+        dependencies: [{ projectId: null, taskId: "Ohne" }],
+      }),
+      task("Bestätigung", {
+        assignedTo: ["Alex"],
+        responses: { Alex: { status: "pending", reason: "" } },
+      }),
+      task("Jetzt", { assignedTo: ["Alex"], dueDate: friday }),
+      task("Danach", { assignedTo: ["Alex"] }),
+    ]);
+    expect(result.unassigned.map(({ task }) => task.id)).toEqual(["Ohne", "Geschlossen"]);
+    expect(result.unassigned[0]?.insight.dueDate).toBe(friday);
+    expect(
+      [result.due, result.pending, result.upcoming, result.blocked].map((group) =>
+        group.map(({ task }) => task.id),
+      ),
+    ).toEqual([["Jetzt"], ["Bestätigung"], ["Danach"], ["Blockiert"]]);
   });
 
   it("keeps stable ordering for equal priorities and dates", () => {
