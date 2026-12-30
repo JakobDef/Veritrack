@@ -10,14 +10,9 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
-import {
-  createTask,
-  deleteTask,
-  respondToTask,
-  updateTask,
-  type TaskInput,
-} from "@/lib/data/tasks";
-import { useAuth } from "@/providers/AuthProvider";
+import { createTask, deleteTask, updateTask, type TaskInput } from "@/lib/data/tasks";
+import { isTaskAssignee } from "@/lib/taskAssignments";
+import { DependencyPicker } from "./DependencyPicker";
 import { TaskDependencies, useTaskContext } from "./TaskContext";
 import { taskKey } from "@/lib/taskGraph";
 import { taskDateFromDay, taskDueDay } from "@/lib/taskDates";
@@ -87,8 +82,6 @@ export function TaskDialog({
   const [draft, setDraft] = useState<Draft>(() => draftFrom(task, initialStatus));
   const [initialDraft, setInitialDraft] = useState<Draft>(() => draftFrom(task, initialStatus));
   const [draftProjectId, setDraftProjectId] = useState(projectId);
-  const [reason, setReason] = useState("");
-  const { user } = useAuth();
   const context = useTaskContext(open ? bandId : null);
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -109,41 +102,19 @@ export function TaskDialog({
       setDraft(next);
       setInitialDraft(next);
       setDraftProjectId(projectId);
-      setReason("");
     }
   }
 
   const isEdit = task !== null;
 
-  const response = user && task ? task.responses[user.uid] : undefined;
   const material = task ? materialLinks(task) : [];
-  const canRespond = canEdit && task?.status !== "done" && response?.status === "pending";
+  const inactive = task?.assignedTo.filter((id) => !isTaskAssignee(task, id)) ?? [];
   const blocksCompletion = draft.dependencies.some((ref) => {
     const dependency = context.active.find(
       (item) => item.id === ref.taskId && item.projectId === ref.projectId,
     );
     return dependency && dependency.status !== "done";
   });
-
-  async function onRespond(status: "accepted" | "declined") {
-    if (!task || !canRespond) return;
-    setBusy(true);
-    try {
-      await respondToTask(
-        bandId,
-        task.projectId,
-        task.id,
-        status,
-        status === "declined" ? reason.trim() : undefined,
-      );
-      setReason("");
-      toast(status === "accepted" ? "Aufgabe angenommen." : "Aufgabe abgelehnt.", "success");
-    } catch (error) {
-      toastError(error, "Deine Rückmeldung konnte nicht gespeichert werden.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   function toggleAssignee(userId: string) {
     setDraft((d) => ({
@@ -284,30 +255,10 @@ export function TaskDialog({
           ) : null}
           {task?.createdBy ? (
             <p className="text-muted text-sm">
-              Anfrage von{" "}
+              Erstellt von{" "}
               {members.find((member) => member.id === task.createdBy)?.displayName ??
                 "einem ehemaligen Mitglied"}
             </p>
-          ) : null}
-          {canRespond ? (
-            <div className="border-border flex flex-wrap items-end gap-2 rounded-md border p-3">
-              <Input
-                label="Grund bei Ablehnung (optional)"
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={busy}
-                onClick={() => void onRespond("declined")}
-              >
-                Ablehnen
-              </Button>
-              <Button type="button" disabled={busy} onClick={() => void onRespond("accepted")}>
-                Annehmen
-              </Button>
-            </div>
           ) : null}
           <Input
             label="Titel"
@@ -414,52 +365,42 @@ export function TaskDialog({
 
           <Field label="Zugewiesen an" hint="Mehrfachauswahl möglich.">
             <div className="flex flex-wrap gap-1.5">
-              {members.map((member) => {
-                const selected = draft.assignedTo.includes(member.id);
-                return (
-                  <button
-                    key={member.id}
-                    type="button"
-                    disabled={
-                      !canEdit ||
-                      (!selected &&
-                        (member.status !== "active" || member.permissionRole === "viewer"))
-                    }
-                    onClick={() => toggleAssignee(member.id)}
-                    aria-pressed={selected}
-                    className={cn(
-                      "flex items-center gap-1.5 rounded-full border py-1 pr-2.5 pl-1 text-xs transition-colors disabled:opacity-60",
-                      selected
-                        ? "border-accent bg-accent-soft text-accent"
-                        : "border-border text-muted hover:border-border-strong hover:text-text",
-                    )}
-                  >
-                    <Avatar
-                      name={member.displayName}
-                      src={member.photoURL}
-                      color={roleColorVar(member.roleColor)}
-                      size="xs"
-                    />
-                    {member.displayName}
-                    {task?.assignedTo.includes(member.id) ? (
-                      <span>
-                        (
-                        {
-                          {
-                            pending: "Antwort offen",
-                            closed: "Anfrage beendet",
-                            declined: "Abgelehnt",
-                            accepted: "Angenommen",
-                          }[task.responses[member.id]?.status ?? "accepted"]
-                        }
-                        )
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
+              {members
+                .filter((member) => !inactive.includes(member.id))
+                .map((member) => {
+                  const selected = draft.assignedTo.includes(member.id);
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      disabled={
+                        !canEdit ||
+                        (!selected &&
+                          (member.status !== "active" || member.permissionRole === "viewer"))
+                      }
+                      onClick={() => toggleAssignee(member.id)}
+                      aria-pressed={selected}
+                      className={cn(
+                        "flex items-center gap-1.5 rounded-full border py-1 pr-2.5 pl-1 text-xs transition-colors disabled:opacity-60",
+                        selected
+                          ? "border-accent bg-accent-soft text-accent"
+                          : "border-border text-muted hover:border-border-strong hover:text-text",
+                      )}
+                    >
+                      <Avatar
+                        name={member.displayName}
+                        src={member.photoURL}
+                        color={roleColorVar(member.roleColor)}
+                        size="xs"
+                      />
+                      {member.displayName}
+                    </button>
+                  );
+                })}
               {draft.assignedTo
-                .filter((id) => !members.some((member) => member.id === id))
+                .filter(
+                  (id) => !inactive.includes(id) && !members.some((member) => member.id === id),
+                )
                 .map((id) => (
                   <button
                     key={id}
@@ -474,87 +415,37 @@ export function TaskDialog({
                 ))}
             </div>
           </Field>
-          {task?.assignedTo.map((id) => {
-            const response = task.responses[id];
-            return response?.status === "declined" && response.reason ? (
-              <p key={id} className="text-muted text-sm">
-                {members.find((member) => member.id === id)?.displayName ?? "Ehemaliges Mitglied"}{" "}
-                hat abgelehnt. {response.reason}
-              </p>
-            ) : null;
-          })}
+          {canEdit && inactive.length > 0 ? (
+            <Field
+              label="Inaktive Zuweisungen"
+              hint="Zum erneuten Zuweisen zuerst entfernen und speichern."
+            >
+              {inactive.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="text-muted hover:text-accent text-left text-xs"
+                  onClick={() => toggleAssignee(id)}
+                >
+                  {members.find((member) => member.id === id)?.displayName ?? "Ehemaliges Mitglied"}
+                  {draft.assignedTo.includes(id)
+                    ? " · Entfernen"
+                    : " · Entfernt, rückgängig machen"}
+                </button>
+              ))}
+            </Field>
+          ) : null}
           {task ? <TaskDependencies task={task} context={context} /> : null}
           {canEdit ? (
-            <>
-              <Select
-                label="Voraussetzung hinzufügen"
-                value=""
-                disabled={context.loading || !!context.error}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  const dependency = context.active.find(
-                    (item) => taskKey(item.projectId, item.id) === value,
-                  );
-                  if (!dependency) return;
-                  setDraft((current) => ({
-                    ...current,
-                    dependencies: [
-                      ...current.dependencies,
-                      { projectId: dependency.projectId, taskId: dependency.id },
-                    ],
-                  }));
-                }}
-              >
-                <option value="">Aufgabe auswählen</option>
-                {context.active
-                  .filter(
-                    (item) =>
-                      (!task ||
-                        taskKey(item.projectId, item.id) !== taskKey(task.projectId, task.id)) &&
-                      !draft.dependencies.some(
-                        (ref) => ref.taskId === item.id && ref.projectId === item.projectId,
-                      ),
-                  )
-                  .map((item) => (
-                    <option
-                      key={taskKey(item.projectId, item.id)}
-                      value={taskKey(item.projectId, item.id)}
-                    >
-                      {item.title} (
-                      {item.projectId === null
-                        ? "Ohne Projekt"
-                        : context.projects.byId.get(item.projectId)?.name}
-                      )
-                    </option>
-                  ))}
-              </Select>
-              {draft.dependencies.map((ref) => {
-                const dependency = context.tasks.find(
-                  (item) => item.id === ref.taskId && item.projectId === ref.projectId,
-                );
-                return (
-                  <div
-                    className="flex items-center justify-between gap-2 text-sm"
-                    key={taskKey(ref.projectId, ref.taskId)}
-                  >
-                    <span>{dependency?.title ?? "Nicht verfügbare Aufgabe"}</span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() =>
-                        setDraft((current) => ({
-                          ...current,
-                          dependencies: current.dependencies.filter((item) => item !== ref),
-                        }))
-                      }
-                    >
-                      Entfernen
-                    </Button>
-                  </div>
-                );
-              })}
-            </>
+            <DependencyPicker
+              key={seedKey}
+              bandId={bandId}
+              context={context}
+              projectId={draftProjectId}
+              task={task}
+              value={draft.dependencies}
+              onChange={(dependencies) => setDraft((current) => ({ ...current, dependencies }))}
+            />
           ) : null}
         </form>
       </Dialog>

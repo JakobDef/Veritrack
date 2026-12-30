@@ -18,7 +18,7 @@ const task = {
   createTime: old,
   updateTime: before,
   assignedTo: ["recipient"],
-  assignmentNoticeKeys: { recipient: "assignment" },
+  assignmentNoticeKeys: { recipient: before },
   responses: {},
   status: "todo",
 };
@@ -67,7 +67,7 @@ test("device opt-in and age are mandatory per event", () => {
   );
 });
 
-test("pending assignments and true releases are scoped and expire", () => {
+test("direct assignments and true releases are scoped and expire", () => {
   const prerequisite = {
     id: "dep",
     projectId: null,
@@ -90,11 +90,11 @@ test("pending assignments and true releases are scoped and expire", () => {
   );
 });
 
-test("recognizes Vienna lead day across DST and omits the pending duplicate", () => {
+test("keeps same-day deadline reminders independent of direct assignments across DST", () => {
   const due = {
     ...task,
     dueDate: "2026-03-29T12:00:00Z",
-    responses: { recipient: { status: "accepted" } },
+    assignmentNoticeKeys: { recipient: "legacy-assignment" },
   };
   const events = pushEvents({ ...target, tasks: [due], leadDays: 0 });
   assert.equal(events[0].kind, "task_due");
@@ -104,11 +104,27 @@ test("recognizes Vienna lead day across DST and omits the pending duplicate", ()
     [],
   );
   assert.deepEqual(pushEvents({ ...target, tasks: [due], leadDays: null }), []);
+  const sameDay = pushEvents({
+    ...target,
+    tasks: [{ ...due, assignmentNoticeKeys: { recipient: before } }],
+    leadDays: 0,
+  });
   assert.deepEqual(
-    pushEvents({ ...target, tasks: [{ ...due, responses: {} }], leadDays: 0 }).map(
-      ({ kind }) => kind,
-    ),
-    ["task_assigned"],
+    sameDay.map(({ kind }) => kind),
+    ["task_assigned", "task_due"],
+  );
+  const dueOnly = {
+    id: "8a19ca20-9eee-45b7-843a-a4e59b91ceb4",
+    enabled: true,
+    kinds: ["task_due"],
+    endpoint: "https://fcm.googleapis.com/fcm/send/example",
+    p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString("base64url"),
+    auth: Buffer.alloc(16).toString("base64url"),
+    createdAt: old,
+  };
+  assert.deepEqual(
+    sameDay.filter((event) => activeDevice(dueOnly, event.kind, event.triggerMs)),
+    [sameDay[1]],
   );
 });
 
@@ -164,6 +180,8 @@ test("revoked membership and device opt-out after discovery retract delivery", a
   device = { ...original, endpoint: "https://web.push.apple.com/rotated" };
   assert.equal(await confirmedDevice(db, "band", "recipient", original, event), false);
   device = original;
+  member = { status: "active", permissionRole: "viewer" };
+  assert.equal(await confirmedDevice(db, "band", "recipient", original, event), false);
   member = null;
   assert.equal(await confirmedDevice(db, "band", "recipient", original, event), false);
 });
@@ -176,7 +194,7 @@ test("source recheck retracts stopped sessions, changed due dates and reminder o
       {
         ...task,
         dueDate: "2026-03-29T12:00:00Z",
-        responses: { recipient: { status: "accepted" } },
+        assignmentNoticeKeys: { recipient: "legacy-assignment" },
       },
     ],
     notices: [
@@ -190,7 +208,7 @@ test("source recheck retracts stopped sessions, changed due dates and reminder o
   let current = {
     ...task,
     dueDate: "2026-03-29T12:00:00Z",
-    responses: { recipient: { status: "accepted" } },
+    assignmentNoticeKeys: { recipient: "legacy-assignment" },
   };
   const db = { get: async (...path) => ({ copy, preferences, task: current })[path.at(-1)] };
   assert.equal(await confirmedSource(db, target.bandId, target.uid, session, now), true);
@@ -202,4 +220,48 @@ test("source recheck retracts stopped sessions, changed due dates and reminder o
   preferences = { leadDays: 0 };
   current = { ...current, dueDate: "2026-03-30T12:00:00Z" };
   assert.equal(await confirmedSource(db, target.bandId, target.uid, deadline, now), false);
+});
+
+test("confirms project deadlines for co-leads and rechecks removals before sending", async () => {
+  const project = {
+    id: "album",
+    ownerId: "sam",
+    ownerIds: ["sam", target.uid],
+    createTime: old,
+    status: "active",
+    dueDate: "2026-03-29T12:00:00Z",
+  };
+  const events = pushEvents({ ...target, tasks: [], projects: [project] });
+  assert.equal(events[0].kind, "project_due");
+  const db = { get: async (root) => (root === "users" ? null : project) };
+  assert.equal(await confirmedSource(db, target.bandId, target.uid, events[0], now), true);
+  project.ownerIds = ["sam"];
+  assert.equal(await confirmedSource(db, target.bandId, target.uid, events[0], now), false);
+});
+
+test("assignment push uses the assignment time and rechecks the recipient", async () => {
+  const eventsFor = (current) => pushEvents({ ...target, tasks: [current] });
+  const [event] = eventsFor(task);
+  assert.equal(event.kind, "task_assigned");
+  assert.equal(event.triggerMs, Date.parse(before));
+  assert.equal(eventsFor({ ...task, updateTime: now.toISOString() })[0].key, event.key);
+  let current = task;
+  const db = { get: async () => current };
+  assert.equal(await confirmedSource(db, target.bandId, target.uid, event, now), true);
+  current = { ...task, assignmentNoticeKeys: { recipient: now.toISOString() } };
+  assert.notEqual(eventsFor(current)[0].key, event.key);
+  assert.equal(await confirmedSource(db, target.bandId, target.uid, event, now), false);
+  for (const change of [
+    { assignmentNoticeKeys: {} },
+    { assignmentNoticeKeys: { recipient: "legacy-assignment" } },
+    { assignmentNoticeKeys: { recipient: old } },
+    { assignedTo: [] },
+    { status: "done" },
+    { closedAssigneeIds: ["recipient"] },
+    { responses: { recipient: { status: "declined" } } },
+  ]) {
+    current = { ...task, ...change };
+    assert.deepEqual(eventsFor(current), []);
+    assert.equal(await confirmedSource(db, target.bandId, target.uid, event, now), false);
+  }
 });

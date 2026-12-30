@@ -11,5 +11,9 @@ export function useCategories(bandId: string | null) {
     [bandId],
   );
   const { data: categories, ...state } = useCollection(ref);
-  return { categories, ...state };
+  const colors = useMemo(
+    () => new Map(categories.map(({ id, color }) => [id, color])),
+    [categories],
+  );
+  return { categories, colors, ...state };
 }

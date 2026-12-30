@@ -55,7 +55,7 @@ type StoredAssignments = {
   responses?: Record<string, TaskResponse>;
   legacyAssigneeIds?: string[];
   closedAssigneeIds?: string[];
-  assignmentNoticeKeys?: Record<string, string>;
+  assignmentNoticeKeys?: Record<string, unknown>;
 };
 
 function assignments(
@@ -65,39 +65,29 @@ function assignments(
   assignedTo: string[],
   status: TaskStatus,
 ) {
-  const responses = new Map<string, TaskResponse>();
-  const noticeKeys = new Map<string, string>();
+  const retained = (id: string) => assignedTo.includes(id) && current?.assignedTo.includes(id);
+  // A server timestamp is both the stable assignment ID and the delivery window's
+  // start. Preserve the raw Firestore values (including old UUIDs) during edits.
+  const noticeKeys = new Map<string, unknown>(
+    Object.entries(stored.assignmentNoticeKeys ?? {}).filter(([id]) => retained(id)),
+  );
   for (const id of assignedTo) {
-    if (current?.assignedTo.includes(id)) {
-      const previous = stored.responses?.[id];
-      const existingKey = stored.assignmentNoticeKeys?.[id];
-      if (typeof existingKey === "string" && Object.hasOwn(stored.assignmentNoticeKeys ?? {}, id)) {
-        noticeKeys.set(id, existingKey);
-      }
-      if (previous && Object.hasOwn(stored.responses ?? {}, id)) responses.set(id, previous);
-    } else if (id === uid) {
-      responses.set(id, { status: "accepted", reason: "" });
-    } else if (status !== "done") {
-      noticeKeys.set(id, crypto.randomUUID());
-    }
-  }
-  const legacyAssigneeIds = (
-    stored.legacyAssigneeIds ?? (stored.responses ? [] : (current?.assignedTo ?? []))
-  ).filter((id) => assignedTo.includes(id));
-  const closed = new Set((stored.closedAssigneeIds ?? []).filter((id) => assignedTo.includes(id)));
-  if (status === "done") {
-    for (const id of assignedTo) {
-      const response = responses.get(id);
-      if (response?.status === "pending" || (!response && !legacyAssigneeIds.includes(id))) {
-        closed.add(id);
-      }
-    }
+    if (!retained(id) && id !== uid && status !== "done") noticeKeys.set(id, serverTimestamp());
   }
   return {
-    responses: Object.fromEntries(responses),
     assignmentNoticeKeys: Object.fromEntries(noticeKeys),
-    legacyAssigneeIds,
-    closedAssigneeIds: [...closed],
+    // Only prune historical metadata when the corresponding assignee is removed.
+    ...(stored.responses && {
+      responses: Object.fromEntries(
+        Object.entries(stored.responses).filter(([id]) => retained(id)),
+      ),
+    }),
+    ...(stored.legacyAssigneeIds && {
+      legacyAssigneeIds: stored.legacyAssigneeIds.filter(retained),
+    }),
+    ...(stored.closedAssigneeIds && {
+      closedAssigneeIds: stored.closedAssigneeIds.filter(retained),
+    }),
   };
 }
 
@@ -205,7 +195,7 @@ export async function updateTask(
       );
     }
     const raw = ref.withConverter(null);
-    const stored = completing || fields.assignedTo ? ((await tx.get(raw)).data() ?? {}) : null;
+    const stored = fields.assignedTo ? ((await tx.get(raw)).data() ?? {}) : null;
     tx.update(raw, {
       ...fields,
       ...(completing
@@ -229,28 +219,4 @@ export async function moveTask(
 
 export async function deleteTask(bandId: string, projectId: string | null, taskId: string) {
   await deleteDoc(taskDoc(bandId, projectId, taskId));
-}
-
-export async function respondToTask(
-  bandId: string,
-  projectId: string | null,
-  taskId: string,
-  status: "accepted" | "declined",
-  reason = "",
-) {
-  const uid = currentUserId();
-  const ref = taskDoc(bandId, projectId, taskId);
-  const response = { status, reason: status === "declined" ? reason.trim() : "" };
-  await runTransaction(db, async (tx) => {
-    const task = (await tx.get(ref)).data();
-    const previous = task?.responses[uid];
-    if (!task?.assignedTo.includes(uid) || task.status === "done") {
-      throw new Error("Diese Anfrage ist nicht mehr offen.");
-    }
-    if (previous?.status === status && previous.reason === response.reason) return;
-    if (previous?.status !== "pending") throw new Error("Diese Anfrage ist nicht mehr offen.");
-    const raw = ref.withConverter(null);
-    const stored = (await tx.get(raw)).data() as StoredAssignments | undefined;
-    tx.update(raw, { responses: { ...stored?.responses, [uid]: response } });
-  });
 }

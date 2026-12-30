@@ -3,11 +3,12 @@
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChevronRight, FolderKanban, Plus } from "lucide-react";
-import { useCategories } from "@/hooks/useCategories";
+import { projectColor } from "@/lib/categoryColors";
+import { roleColorVar } from "@/lib/roleColors";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { Input } from "@/components/ui/Input";
 import { CategoryManager } from "@/components/projects/CategoryManager";
-import { projectOwnerName } from "@/lib/projectOwner";
+import { projectOwnerIds, projectOwnerNames } from "@/lib/projectOwner";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -24,7 +25,9 @@ type Filter = "all" | ProjectStatus;
 
 function ProjectGroup({
   title,
+  color,
   projects,
+  onCreate,
   collapseKey,
   searching,
   minutesByProject,
@@ -32,11 +35,13 @@ function ProjectGroup({
   nowMs,
 }: {
   title: string;
+  color: string;
   projects: Project[];
+  onCreate?: () => void;
   collapseKey: string | null;
   searching: boolean;
   minutesByProject: Map<string, number>;
-  ownerName: (ownerId: string | null) => string;
+  ownerName: (project: Project) => string;
   nowMs: number;
 }) {
   const [stored, setStored] = useLocalStorage(collapseKey);
@@ -44,30 +49,55 @@ function ProjectGroup({
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="wrap-anywhere text-lg font-semibold">
-        {searching ? (
-          <span>
-            {title} ({projects.length})
-          </span>
-        ) : (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            className="flex min-h-11 items-center gap-2 text-left"
-            onClick={() => setStored(expanded ? "closed" : null)}
+      <div className="flex items-center gap-2">
+        <span
+          aria-hidden
+          className="size-3 shrink-0 rounded-full"
+          style={{ backgroundColor: roleColorVar(color) }}
+        />
+        <h2 className="min-w-0 wrap-anywhere text-lg font-semibold">
+          {searching || !projects.length ? (
+            <span>
+              {title} ({projects.length})
+            </span>
+          ) : (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              className="flex min-h-11 items-center gap-2 text-left"
+              onClick={() => setStored(expanded ? "closed" : null)}
+            >
+              <ChevronRight
+                className={cn("size-4 shrink-0", expanded && "rotate-90")}
+                aria-hidden
+              />
+              {title} ({projects.length})
+            </button>
+          )}
+        </h2>
+        {onCreate ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            iconOnly
+            aria-label={`Projekt in ${title} anlegen`}
+            title={`Projekt in ${title} anlegen`}
+            onClick={() => {
+              if (!expanded) setStored(null);
+              onCreate();
+            }}
           >
-            <ChevronRight className={cn("size-4 shrink-0", expanded && "rotate-90")} aria-hidden />
-            {title} ({projects.length})
-          </button>
-        )}
-      </h2>
-      {expanded ? (
+            <Plus className="size-4" aria-hidden />
+          </Button>
+        ) : null}
+      </div>
+      {expanded && projects.length ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (
             <ProjectCard
               key={project.id}
               project={project}
-              ownerName={ownerName(project.ownerId)}
+              ownerName={ownerName(project)}
               trackedMinutes={minutesByProject.get(project.id) ?? 0}
               nowMs={nowMs}
             />
@@ -81,19 +111,16 @@ function ProjectGroup({
 function ProjectsView() {
   const { user } = useAuth();
   const { activeBandId, can, members, membersLoading, membersError } = useBand();
-  const { projects, loading, error } = useProjects(activeBandId);
-  const {
-    categories,
-    loading: categoriesLoading,
-    error: categoriesError,
-  } = useCategories(activeBandId);
+  const { projects, loading, error, categoryState } = useProjects(activeBandId);
+  const { categories, loading: categoriesLoading, error: categoriesError } = categoryState;
   const { entries } = useTimeEntries({ bandId: activeBandId });
   const searchParams = useSearchParams();
 
   const [search, setSearch] = useState("");
   const [mine, setMine] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("active");
+  const [initialCategory, setInitialCategory] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(searchParams.get("new") === "1");
   const [nowMs] = useState(() => Date.now());
 
@@ -109,20 +136,21 @@ function ProjectsView() {
 
   const query = search.trim().toLocaleLowerCase("de");
   const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
-  const ownerName = (id: string | null) => {
+  const ownerName = (project: Project) => {
+    const id = projectOwnerIds(project)[0];
     if (id && membersLoading) return "Wird geladen";
     if (id && membersError) return "Nicht verfügbar";
-    return projectOwnerName(id, members);
+    return projectOwnerNames(project, members);
   };
   const matching = projects.filter(
     (project) =>
-      (!mine || project.ownerId === user?.uid) &&
+      (!mine || (user && projectOwnerIds(project).includes(user.uid))) &&
       (!query ||
         [
           project.name,
           project.description,
           categoryNames.get(project.categoryId ?? "") ?? (categoriesError ? "" : "Ohne Kategorie"),
-          ownerName(project.ownerId),
+          ownerName(project),
         ].some((value) => value.toLocaleLowerCase("de").includes(query))),
   );
   const visible = matching.filter((project) => filter === "all" || project.status === filter);
@@ -135,6 +163,12 @@ function ProjectsView() {
     grouped.set(id, group);
   }
 
+  const showEmptyGroups =
+    can.createProject &&
+    !query &&
+    !mine &&
+    (filter === "active" || filter === "all") &&
+    categories.length > 0;
   const filters: [Filter, string][] = [
     ["all", "Alle"],
     ["active", PROJECT_STATUS_LABELS.active],
@@ -230,7 +264,7 @@ function ProjectsView() {
             <Skeleton key={i} className="h-40" />
           ))}
         </div>
-      ) : projects.length === 0 ? (
+      ) : projects.length === 0 && !showEmptyGroups ? (
         <EmptyState
           icon={FolderKanban}
           title="Noch keine Projekte"
@@ -248,7 +282,7 @@ function ProjectsView() {
             ) : undefined
           }
         />
-      ) : visible.length === 0 ? (
+      ) : visible.length === 0 && !showEmptyGroups ? (
         <EmptyState
           compact
           icon={FolderKanban}
@@ -261,11 +295,20 @@ function ProjectsView() {
           { id: null, name: categoriesError ? "Kategorien nicht verfügbar" : "Ohne Kategorie" },
         ].map(({ id, name }) => {
           const group = grouped.get(id);
-          return group ? (
+          return group || (id && showEmptyGroups) ? (
             <ProjectGroup
               key={id ?? ""}
               title={name}
-              projects={group}
+              color={projectColor(id, categoryState.colors)}
+              projects={group ?? []}
+              onCreate={
+                can.createProject && id
+                  ? () => {
+                      setInitialCategory(id);
+                      setFormOpen(true);
+                    }
+                  : undefined
+              }
               collapseKey={
                 user && activeBandId
                   ? `veritrack:projects:group:${user.uid}:${activeBandId}:${id ?? ""}`
@@ -292,7 +335,11 @@ function ProjectsView() {
       {activeBandId && user && can.createProject ? (
         <ProjectForm
           open={formOpen}
-          onClose={() => setFormOpen(false)}
+          initialCategory={initialCategory}
+          onClose={() => {
+            setFormOpen(false);
+            setInitialCategory(null);
+          }}
           bandId={activeBandId}
           userId={user.uid}
           project={null}

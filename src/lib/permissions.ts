@@ -44,7 +44,15 @@ export function canCreateProject(member: Member): boolean {
   return canWrite(member);
 }
 
+/** The same active writers manage category names and palette colors. */
 export function canEditProject(member: Member): boolean {
+  return canWrite(member);
+}
+
+// A project write checks the actor, its category and each new lead in Firestore.
+export const MAX_PROJECT_OWNERS = 7;
+
+export function canLeadProject(member: Member): boolean {
   return canWrite(member);
 }
 
@@ -52,7 +60,7 @@ export function canDeleteProject(member: Member): boolean {
   return isAdmin(member);
 }
 
-/** Task writes and material links require an active band writer. */
+/** Active writers assign tasks directly. No role can submit a personal response. */
 export function canEditTask(member: Member): boolean {
   return canWrite(member);
 }

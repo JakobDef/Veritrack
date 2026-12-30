@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import { TaskDependencies, useTaskContext } from "./TaskContext";
 import { useBandTaskToday } from "@/hooks/useBandTaskToday";
-import { taskKey } from "@/lib/taskGraph";
+import { comparePersonalTasks, taskKey } from "@/lib/taskGraph";
 import { TaskCard } from "./TaskCard";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
@@ -23,6 +23,7 @@ import { cn } from "@/lib/cn";
 export function KanbanBoard({
   bandId,
   byStatus,
+  personal = false,
   members,
   canEdit,
   canTrack,
@@ -30,6 +31,7 @@ export function KanbanBoard({
   onCreateTask,
 }: {
   bandId: string;
+  personal?: boolean;
   byStatus: Record<TaskStatus, Task[]>;
   members: BandMember[];
   canEdit: boolean;
@@ -81,6 +83,7 @@ export function KanbanBoard({
     <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0">
       {TASK_STATUS_ORDER.map((status) => {
         const tasks = [...byStatus[status]].sort((a, b) => {
+          if (personal) return comparePersonalTasks(a, b, context.insights);
           const left = context.insights.get(taskKey(a.projectId, a.id));
           const right = context.insights.get(taskKey(b.projectId, b.id));
           return (
@@ -147,7 +150,6 @@ export function KanbanBoard({
                     dragging={draggingId === taskKey(task.projectId, task.id)}
                     insight={context.insights.get(taskKey(task.projectId, task.id))}
                     dependencies={<TaskDependencies task={task} context={context} />}
-                    pendingResponse={!!user && task.responses[user.uid]?.status === "pending"}
                     onOpen={() => onOpenTask(task)}
                     onStartTimer={() => void handleStartTimer(task)}
                     onMove={(next) => void handleMove(task, next)}

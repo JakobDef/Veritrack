@@ -5,6 +5,7 @@ import {
   type QueryDocumentSnapshot,
   type SnapshotOptions,
 } from "firebase/firestore";
+import { categoryColor, UNCATEGORIZED_COLOR } from "@/lib/categoryColors";
 import { DEFAULT_LEAD_DAYS } from "@/lib/notifications";
 import { taskMaterialUrl } from "@/lib/taskMaterials";
 import { taskDateFromDay, taskDayInBand } from "@/lib/taskDates";
@@ -135,7 +136,12 @@ const PROJECT_STATUSES: ProjectStatus[] = ["active", "paused", "done"];
 export const categoryConverter: FirestoreDataConverter<Category> = {
   toFirestore: stripId,
   fromFirestore(snap: QueryDocumentSnapshot, options?: SnapshotOptions): Category {
-    return { id: snap.id, name: str(snap.data(options).name, "Unbenannte Kategorie") };
+    const data = snap.data(options);
+    return {
+      id: snap.id,
+      name: str(data.name, "Unbenannte Kategorie"),
+      color: categoryColor(snap.id, data.color),
+    };
   },
 };
 
@@ -148,12 +154,15 @@ export const projectConverter: FirestoreDataConverter<Project> = {
       name: str(d.name, "Unbenanntes Projekt"),
       description: str(d.description),
       status: PROJECT_STATUSES.includes(d.status) ? (d.status as ProjectStatus) : "active",
-      color: str(d.color, "role-1"),
+      color: UNCATEGORIZED_COLOR,
       createdAt: toDate(d.createdAt),
       createdBy: str(d.createdBy),
       dueDate: toDateOrNull(d.dueDate),
       categoryId: strOrNull(d.categoryId),
       ownerId: strOrNull(d.ownerId),
+      ...(Array.isArray(d.ownerIds)
+        ? { ownerIds: d.ownerIds.filter((id): id is string => typeof id === "string") }
+        : {}),
     };
   },
 };
@@ -175,21 +184,14 @@ function taskResponses(d: DocumentData, assignedTo: string[]): Record<string, Ta
       );
     }),
   );
-  if (d.responses == null) return Object.fromEntries(responses);
-  const legacy = new Set(Array.isArray(d.legacyAssigneeIds) ? d.legacyAssigneeIds : []);
   const closed = new Set(Array.isArray(d.closedAssigneeIds) ? d.closedAssigneeIds : []);
+  // Only past exclusions affect direct assignments. An unanswered request is active.
   return Object.fromEntries(
-    assignedTo.map((uid) => {
-      const response = responses.get(uid) ?? {
-        status: legacy.has(uid) ? "accepted" : "pending",
-        reason: "",
-      };
-      return [
-        uid,
-        response.status === "pending" && (d.status === "done" || closed.has(uid))
-          ? { status: "closed", reason: "" }
-          : response,
-      ];
+    assignedTo.flatMap((id): [string, TaskResponse][] => {
+      const response = responses.get(id);
+      if (response?.status === "declined" || response?.status === "closed") return [[id, response]];
+      if (closed.has(id)) return [[id, { status: "closed", reason: "" }]];
+      return [];
     }),
   );
 }
@@ -222,10 +224,11 @@ export const taskConverter: FirestoreDataConverter<Task> = {
       createdBy: strOrNull(d.createdBy),
       responses: taskResponses(d, assignedTo),
       assignmentNoticeKeys: Object.fromEntries(
-        Object.entries(d.assignmentNoticeKeys ?? {}).filter(
-          (entry): entry is [string, string] =>
-            typeof entry[1] === "string" && assignedTo.includes(entry[0]),
-        ),
+        Object.entries(d.assignmentNoticeKeys ?? {}).flatMap(([id, value]) => {
+          if (!assignedTo.includes(id)) return [];
+          if (value instanceof Timestamp) return [[id, value.toDate().toISOString()]];
+          return typeof value === "string" ? [[id, value]] : [];
+        }),
       ),
       completedAt: toDateOrNull(d.completedAt),
       dependencies: Array.isArray(d.dependencies)

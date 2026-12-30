@@ -1,3 +1,5 @@
+import { isTaskAssignee } from "@/lib/taskAssignments";
+import { projectOwnerIds } from "@/lib/projectOwner";
 import { formatTaskDueDate, taskDateFromDay, taskDayInBand, taskDueDay } from "@/lib/taskDates";
 import { taskKey } from "@/lib/taskGraph";
 import type { Project, Task } from "@/types/models";
@@ -69,31 +71,32 @@ export function personalNotices({
   const items: UnreadNotice[] = [];
 
   for (const task of liveTasks) {
-    if (!task.assignedTo.includes(userId)) continue;
-    const response = task.responses[userId]?.status;
-    const pending = response === "pending";
+    if (!isTaskAssignee(task, userId)) continue;
     const assignment = task.assignmentNoticeKeys?.[userId];
+    const timestamp = assignment ? Date.parse(assignment) : NaN;
+    const assignedAt = Number.isFinite(timestamp) ? new Date(timestamp) : null;
+    const assignedToday = assignedAt && taskDayInBand(assignedAt) === today;
     const generation = String(task.createdAt.getTime());
     const key = [task.projectId ?? "", task.id, generation];
     const href = notificationTaskHref(task);
     const day = task.dueDate ? taskDueDay(task.dueDate) : null;
     const due = day !== null && inDeadlineWindow(day, today, leadDays);
     const dateText = task.dueDate ? formatTaskDueDate(task.dueDate) : null;
-    if (assignment || pending) {
+    if (assignment) {
       items.push({
         id: noticeId(bandId, "task_assigned", ...key, assignment ?? "initial"),
         kind: "task_assigned",
         title: "Aufgabe zugewiesen",
         detail:
-          pending && due && dateText
+          assignedToday && due && dateText
             ? `${task.title} · ${day === today ? "Heute fällig" : `Fällig am ${dateText}`}`
             : task.title,
         href,
-        createdAt: task.createdAt,
+        createdAt: assignedAt ?? task.createdAt,
       });
     }
-    if (task.status === "done" || response === "closed" || response === "declined") continue;
-    if (!pending && due && day && dateText) {
+    if (task.status === "done") continue;
+    if (!assignedToday && due && day && dateText) {
       items.push({
         id: noticeId(bandId, "task_due", ...key, assignment ?? "initial", day),
         kind: "task_due",
@@ -129,7 +132,8 @@ export function personalNotices({
   }
 
   for (const project of projects) {
-    if (project.ownerId !== userId || !project.dueDate || project.status === "done") continue;
+    if (!projectOwnerIds(project).includes(userId) || !project.dueDate || project.status === "done")
+      continue;
     const day = taskDayInBand(project.dueDate);
     if (!inDeadlineWindow(day, today, leadDays)) continue;
     items.push({

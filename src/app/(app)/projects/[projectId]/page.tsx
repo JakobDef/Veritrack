@@ -18,7 +18,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { useBand } from "@/providers/BandProvider";
 import { useDocument } from "@/hooks/useCollection";
 import { useCategories } from "@/hooks/useCategories";
-import { projectOwnerName } from "@/lib/projectOwner";
+import { projectOwnerNames } from "@/lib/projectOwner";
 import { useTasks } from "@/hooks/useTasks";
 import { useTimeEntries } from "@/hooks/useTimeEntries";
 import { projectDoc } from "@/lib/firebase/paths";
@@ -26,6 +26,7 @@ import { deleteProject } from "@/lib/data/projects";
 import { startTimer } from "@/lib/data/timeEntries";
 import { formatDateShort } from "@/lib/dates";
 import { formatDuration, entryDescriptionError } from "@/lib/time";
+import { projectColor } from "@/lib/categoryColors";
 import { roleColorVar } from "@/lib/roleColors";
 import { PROJECT_STATUS_LABELS, type Task, type TaskStatus } from "@/types/models";
 
@@ -48,6 +49,7 @@ function ProjectDetail({ projectId }: { projectId: string }) {
   );
   const {
     categories,
+    colors,
     loading: categoriesLoading,
     error: categoriesError,
   } = useCategories(activeBandId);
@@ -94,7 +96,7 @@ function ProjectDetail({ projectId }: { projectId: string }) {
     );
   }
 
-  const color = roleColorVar(project.color);
+  const color = roleColorVar(projectColor(project.categoryId, colors));
 
   const startError = entryDescriptionError(startDescription);
 
@@ -176,7 +178,7 @@ function ProjectDetail({ projectId }: { projectId: string }) {
                   ? "Wird geladen"
                   : membersError
                     ? "Nicht verfügbar"
-                    : projectOwnerName(project.ownerId, members)}
+                    : projectOwnerNames(project, members)}
               </span>
               <span>
                 {counts.done}/{counts.total} Aufgaben erledigt

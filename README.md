@@ -82,7 +82,7 @@ Zwei getrennte Konzepte, die absichtlich nichts miteinander zu tun haben:
   - **Mitglied** erfasst eigene Zeit, verwaltet Kategorien und kann wie ein Admin Projekte und Aufgaben anlegen, bearbeiten und zuweisen. Die Projektzuständigkeit dient der Übersicht.
   - **Betrachter** liest nur.
 
-Firestore-Regeln schützen die Banddaten und persönliche Rückmeldungen. Beim Abschluss prüft die Web-App die Voraussetzungen in einer Firestore-Transaktion. `src/lib/permissions.ts` steuert die dazugehörigen Bedienelemente.
+Zugewiesene Aufgaben erscheinen direkt im Dashboard. Wer Push für neue Zuweisungen aktiviert hat, erhält bei einer Fremdzuweisung zusätzlich eine Benachrichtigung. Firestore-Regeln schützen die Banddaten. Beim Abschluss prüft die Web-App die Voraussetzungen in einer Firestore-Transaktion. `src/lib/permissions.ts` steuert die dazugehörigen Bedienelemente.
 
 ## Beitreten
 

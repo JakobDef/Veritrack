@@ -1,5 +1,7 @@
 "use client";
 
+import { canWrite } from "@/lib/permissions";
+import { isTaskAssignee } from "@/lib/taskAssignments";
 import { CalendarClock, Play } from "lucide-react";
 import { AvatarStack } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
@@ -27,7 +29,6 @@ export function TaskCard({
   dragging,
   insight,
   dependencies,
-  pendingResponse,
   onOpen,
   onStartTimer,
   onMove,
@@ -42,7 +43,6 @@ export function TaskCard({
   dragging?: boolean;
   insight?: TaskInsight;
   dependencies?: React.ReactNode;
-  pendingResponse?: boolean;
   onOpen: () => void;
   onStartTimer: () => void;
   onMove: (status: TaskStatus) => void;
@@ -50,8 +50,9 @@ export function TaskCard({
   onDragEnd?: () => void;
 }) {
   const assignees = task.assignedTo
+    .filter((id) => isTaskAssignee(task, id))
     .map((id) => members.find((m) => m.id === id))
-    .filter((m): m is BandMember => !!m)
+    .filter((m): m is BandMember => canWrite(m))
     .map((m) => ({ name: m.displayName, src: m.photoURL, color: roleColorVar(m.roleColor) }));
 
   const due = insight?.dueDate ?? task.dueDate;
@@ -101,7 +102,6 @@ export function TaskCard({
       ) : null}
 
       <div className="flex flex-wrap items-center gap-1.5">
-        {pendingResponse ? <Badge tone="warning">Antwort offen</Badge> : null}
         {(insight?.priority ?? task.priority) === "high" ? (
           <Badge tone={PRIORITY_TONE.high}>{TASK_PRIORITY_LABELS.high}</Badge>
         ) : null}

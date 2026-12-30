@@ -279,7 +279,10 @@ service cloud.firestore {
       match /categories/{categoryId} {
         allow read: if isMember(bandId);
         allow create, update: if canWrite(bandId)
-          && request.resource.data.keys().hasOnly(['name'])
+          && request.resource.data.keys().hasOnly(['name', 'color'])
+          && (!('color' in request.resource.data) || request.resource.data.color in [
+            'role-1', 'role-2', 'role-3', 'role-4', 'role-5', 'role-6', 'role-7', 'role-8'
+          ])
           && request.resource.data.name is string
           && request.resource.data.name.trim().size() > 0;
         allow delete: if canWrite(bandId);
@@ -327,12 +330,6 @@ service cloud.firestore {
           && data.assignedTo.hasAll(data.get('closedAssigneeIds', []));
       }
 
-      function validSelfAssignment(added, responses, newAssignees) {
-        let uid = request.auth.uid;
-        return added.size() == 0 || (added.hasOnly([uid]) && uid in newAssignees
-          && responses[uid] == {'status': 'accepted', 'reason': ''});
-      }
-
       function validTaskCreate(projectId) {
         let data = request.resource.data;
         return taskWriter(projectId) && validTask(data)
@@ -342,9 +339,11 @@ service cloud.firestore {
           && data.bandId == bandId && data.projectId == projectId
           && data.createdBy == request.auth.uid && data.createdAt is timestamp
           && validTaskCompletion({}, data)
-          && data.responses is map && data.get('legacyAssigneeIds', []).size() == 0
-          && (data.status == 'done' || data.get('closedAssigneeIds', []).size() == 0)
-          && validSelfAssignment(data.responses.keys().toSet(), data.responses, data.assignedTo);
+          && data.get('responses', {}).size() == 0
+          && data.get('legacyAssigneeIds', []).size() == 0
+          && data.get('closedAssigneeIds', []).size() == 0
+          && !(request.auth.uid in data.get('assignmentNoticeKeys', {}))
+          && data.get('assignmentNoticeKeys', {}).values().toSet().hasOnly([request.time]);
       }
 
       function validTaskCompletion(before, after) {
@@ -365,11 +364,10 @@ service cloud.firestore {
         let delta = responses.diff(oldResponses);
         let oldIds = before.assignedTo.toSet();
         let newIds = after.assignedTo.toSet();
-        let oldLegacy = before.get('legacyAssigneeIds',
-          before.keys().hasAny(['responses']) ? [] : before.assignedTo).toSet();
+        let oldLegacy = before.get('legacyAssigneeIds', []).toSet();
         let oldClosed = before.get('closedAssigneeIds', []).toSet();
-        let closed = after.get('closedAssigneeIds', []).toSet();
-        let noticeKeys = after.get('assignmentNoticeKeys', {}).diff(before.get('assignmentNoticeKeys', {}));
+        let notices = after.get('assignmentNoticeKeys', {});
+        let noticeKeys = notices.diff(before.get('assignmentNoticeKeys', {}));
         return after.diff(before).affectedKeys().hasOnly(['title', 'description', 'materialLinks',
           'status', 'assignedTo', 'dueDate', 'priority', 'dependencies', 'responses',
           'legacyAssigneeIds', 'closedAssigneeIds', 'assignmentNoticeKeys', 'completedAt'])
@@ -377,41 +375,20 @@ service cloud.firestore {
           && noticeKeys.changedKeys().size() == 0
           && noticeKeys.addedKeys().hasOnly(newIds.difference(oldIds))
           && noticeKeys.removedKeys().hasOnly(oldIds.difference(newIds))
-          && delta.changedKeys().size() == 0
+          && !noticeKeys.addedKeys().hasAny([request.auth.uid])
+          // Retained values are pinned above. Every new key needs the server timestamp.
+          && (noticeKeys.addedKeys().size() == 0
+            || notices.values().removeAll([request.time]).size() == notices.size() - noticeKeys.addedKeys().size())
+          // Legacy responses are immutable until the assignee is removed.
+          && delta.changedKeys().size() == 0 && delta.addedKeys().size() == 0
           && delta.removedKeys().hasOnly(oldIds.difference(newIds))
-          && validSelfAssignment(delta.addedKeys(), responses, newIds.difference(oldIds))
-          && (!before.keys().hasAny(['responses']) || after.keys().hasAny(['responses']))
-          && (oldIds == newIds || after.keys().hasAny(['responses']))
-          && after.get('legacyAssigneeIds', []).toSet().hasOnly(oldLegacy.intersection(newIds))
-          && (oldIds == newIds && !before.keys().hasAny(['responses'])
-              && !after.keys().hasAny(['responses'])
-            || after.get('legacyAssigneeIds', []).toSet() == oldLegacy.intersection(newIds))
-          && closed.hasAll(oldClosed.intersection(newIds))
-          && (closed.hasOnly(oldClosed) || (after.status == 'done'
-            && (before.status != 'done' || closed.difference(oldClosed).hasOnly(newIds.difference(oldIds)))));
-      }
-
-      function ownTaskResponse(before, after) {
-        let uid = request.auth.uid;
-        let old = before.get('responses', {});
-        let responses = after.responses;
-        let reply = responses[uid];
-        return after.diff(before).affectedKeys().hasOnly(['responses'])
-          && responses.diff(old).affectedKeys().hasOnly([uid])
-          && before.status != 'done' && uid in before.assignedTo
-          && !(uid in before.get('closedAssigneeIds', []))
-          && !(uid in before.get('legacyAssigneeIds', []))
-          && before.keys().hasAny(['responses'])
-          && old.get(uid, {'status': 'pending'}).status == 'pending'
-          && reply is map && reply.keys().hasOnly(['status', 'reason'])
-          && reply.status in ['accepted', 'declined'] && reply.reason is string
-          && reply.reason.size() <= 1000 && (reply.status == 'declined' || reply.reason == '');
+          && after.get('legacyAssigneeIds', []).toSet() == oldLegacy.intersection(newIds)
+          && after.get('closedAssigneeIds', []).toSet() == oldClosed.intersection(newIds);
       }
 
       function validTaskUpdate(projectId) {
         return taskWriter(projectId) && validTask(request.resource.data)
-          && (validTaskEdit(resource.data, request.resource.data)
-            || ownTaskResponse(resource.data, request.resource.data));
+          && validTaskEdit(resource.data, request.resource.data);
       }
 
       match /tasks/{taskId} {
@@ -422,17 +399,45 @@ service cloud.firestore {
       }
 
       match /projects/{projectId} {
+        // A lead has responsibility, never extra access. Check each new reference
+        // once, reserving the other three rule reads for the actor and category.
+        function eligibleLead(uid) {
+          let member = get(targetMemberRef(bandId, uid)).data;
+          return member.status == 'active' && member.permissionRole in ['admin', 'member'];
+        }
+
+        function validLeadAt(ids, index, previous) {
+          return ids.size() <= index || (ids[index] is string
+            && ids[index].matches('^[^/]+$')
+            && (ids[index] in previous || eligibleLead(ids[index])));
+        }
+
+        function projectLeads(data) {
+          let owner = data.get('ownerId', null);
+          return data.get('ownerIds', owner == null ? [] : [owner]);
+        }
+
+        function validLeads(data) {
+          let ids = projectLeads(data);
+          let previous = resource == null ? [] : projectLeads(resource.data);
+          return ids is list && ids.size() <= 7 && ids.size() == ids.toSet().size()
+            && (resource == null || !('ownerIds' in resource.data) || 'ownerIds' in data)
+            && data.get('ownerId', null) == (ids.size() == 0 ? null : ids[0])
+            && validLeadAt(ids, 0, previous) && validLeadAt(ids, 1, previous)
+            && validLeadAt(ids, 2, previous) && validLeadAt(ids, 3, previous)
+            && validLeadAt(ids, 4, previous) && validLeadAt(ids, 5, previous)
+            && validLeadAt(ids, 6, previous);
+        }
+
         function validProject() {
           let data = request.resource.data;
-          let owner = data.get('ownerId', null);
           let category = data.get('categoryId', null);
           return data.name is string && data.name.trim().size() > 0
             && data.status in ['active', 'paused', 'done']
             && data.description is string && data.color is string
             && (data.get('dueDate', null) == null || data.dueDate is timestamp)
             // Stale references remain editable until explicitly reassigned.
-            && (owner == null || (resource != null && owner == resource.data.get('ownerId', null))
-              || (owner is string && targetCanWrite(bandId, owner)))
+            && validLeads(data)
             && (category == null || (resource != null && category == resource.data.get('categoryId', null))
               || (category is string
               && exists(/databases/$(database)/documents/bands/$(bandId)/categories/$(category))));
@@ -443,11 +448,11 @@ service cloud.firestore {
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.createdAt is timestamp
           && request.resource.data.keys().hasOnly(['name', 'description', 'color', 'status',
-            'dueDate', 'ownerId', 'categoryId', 'createdAt', 'createdBy'])
+            'dueDate', 'ownerId', 'ownerIds', 'categoryId', 'createdAt', 'createdBy'])
           && validProject();
         allow update: if canWrite(bandId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-            ['name', 'description', 'color', 'status', 'dueDate', 'ownerId', 'categoryId'])
+            ['name', 'description', 'color', 'status', 'dueDate', 'ownerId', 'ownerIds', 'categoryId'])
           && validProject();
         allow delete: if isAdmin(bandId);
 

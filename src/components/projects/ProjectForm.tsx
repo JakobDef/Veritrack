@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Check } from "lucide-react";
+import { Avatar, AvatarStack } from "@/components/ui/Avatar";
+import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
-import { ROLE_COLOR_KEYS, ROLE_COLOR_LABELS, roleColorVar } from "@/lib/roleColors";
+import { UNCATEGORIZED_COLOR } from "@/lib/categoryColors";
+import { roleColorVar } from "@/lib/roleColors";
 import { createProject, updateProject } from "@/lib/data/projects";
 import { formatDateInput } from "@/lib/dates";
 import {
@@ -17,27 +19,26 @@ import {
   type BandMember,
 } from "@/types/models";
 
-import { canWrite } from "@/lib/permissions";
-import { projectOwnerName } from "@/lib/projectOwner";
+import { MAX_PROJECT_OWNERS, canLeadProject } from "@/lib/permissions";
+import { combineLocalDateTime } from "@/lib/time";
+import { projectOwnerIds, projectOwnerName } from "@/lib/projectOwner";
 
 type Draft = {
   name: string;
   description: string;
   status: ProjectStatus;
-  color: string;
   dueDate: string;
   categoryId: string;
-  ownerId: string;
+  ownerIds: string[];
 };
 
-function draftFrom(project: Project | null): Draft {
+function draftFrom(project: Project | null, initialCategory: string | null): Draft {
   return {
     name: project?.name ?? "",
     description: project?.description ?? "",
     status: project?.status ?? "active",
-    color: project?.color ?? "role-1",
-    categoryId: project?.categoryId ?? "",
-    ownerId: project?.ownerId ?? "",
+    categoryId: (project ? project.categoryId : initialCategory) ?? "",
+    ownerIds: project ? projectOwnerIds(project) : [],
     dueDate: project?.dueDate ? formatDateInput(project.dueDate) : "",
   };
 }
@@ -48,6 +49,7 @@ export function ProjectForm({
   bandId,
   userId,
   project,
+  initialCategory = null,
   categories,
   members,
   categoriesReady,
@@ -60,13 +62,14 @@ export function ProjectForm({
   userId: string;
   /** Null means "create". */
   project: Project | null;
+  initialCategory?: string | null;
   categories: Category[];
   members: BandMember[];
   categoriesReady: boolean;
   membersReady: boolean;
   onCreated?: (projectId: string) => void;
 }) {
-  const [initial, setInitial] = useState<Draft>(() => draftFrom(project));
+  const [initial, setInitial] = useState<Draft>(() => draftFrom(project, initialCategory));
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
   const { toast, toastError } = useToast();
@@ -80,23 +83,38 @@ export function ProjectForm({
   if (seedKey !== seededFor) {
     setSeededFor(seedKey);
     if (seedKey) {
-      const next = draftFrom(project);
+      const next = draftFrom(project, initialCategory);
       setInitial(next);
       setDraft(next);
     }
   }
 
   const isEdit = project !== null;
-  const owners = members.filter(canWrite);
-  const oldOwner = draft.ownerId && !owners.some((owner) => owner.id === draft.ownerId);
+  const owners = members.filter(canLeadProject);
+  const selected = draft.ownerIds.map((id) => ({
+    id,
+    name: membersReady ? projectOwnerName(id, members) : "Zuständigkeit nicht verfügbar",
+    src: members.find((member) => member.id === id)?.photoURL,
+  }));
+  const oldOwners = selected.filter(({ id }) => !owners.some((owner) => owner.id === id));
+  const options = [
+    ...owners.map(({ id, displayName, photoURL }) => ({
+      id,
+      name: displayName || "Unbenanntes Mitglied",
+      src: photoURL,
+    })),
+    ...oldOwners,
+  ];
   const oldCategory =
     draft.categoryId && !categories.some((category) => category.id === draft.categoryId);
 
   const categoryChanged = draft.categoryId !== initial.categoryId;
-  const ownerChanged = draft.ownerId !== initial.ownerId;
+  const ownerChanged = JSON.stringify(draft.ownerIds) !== JSON.stringify(initial.ownerIds);
   const invalidReferences =
-    (categoryChanged && draft.categoryId !== "" && (!categoriesReady || !!oldCategory)) ||
-    (ownerChanged && draft.ownerId !== "" && (!membersReady || !!oldOwner));
+    ((!isEdit || categoryChanged) &&
+      draft.categoryId !== "" &&
+      (!categoriesReady || !!oldCategory)) ||
+    (ownerChanged && (!membersReady || oldOwners.some(({ id }) => !initial.ownerIds.includes(id))));
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -107,10 +125,9 @@ export function ProjectForm({
         name: draft.name,
         description: draft.description,
         status: draft.status,
-        color: draft.color,
         ...(!isEdit || categoryChanged ? { categoryId: draft.categoryId || null } : {}),
-        ...(!isEdit || ownerChanged ? { ownerId: draft.ownerId || null } : {}),
-        dueDate: draft.dueDate ? new Date(`${draft.dueDate}T12:00:00`) : null,
+        ...(!isEdit || ownerChanged ? { ownerIds: draft.ownerIds } : {}),
+        dueDate: draft.dueDate ? combineLocalDateTime(draft.dueDate, "12:00") : null,
       };
       if (isEdit) {
         await updateProject(bandId, project.id, payload);
@@ -188,44 +205,96 @@ export function ProjectForm({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Select
-            label="Kategorie"
-            className="min-w-0"
-            value={draft.categoryId}
-            onChange={(e) => setDraft((d) => ({ ...d, categoryId: e.target.value }))}
-          >
-            <option value="">Ohne Kategorie</option>
-            {oldCategory ? (
-              <option value={draft.categoryId} disabled>
-                {categoriesReady ? "Entfernte Kategorie" : "Kategorie nicht verfügbar"}
-              </option>
-            ) : null}
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </Select>
-          <Select
-            label="Projektleitung"
-            className="min-w-0"
-            value={draft.ownerId}
-            onChange={(e) => setDraft((d) => ({ ...d, ownerId: e.target.value }))}
-          >
-            <option value="">Nicht zugewiesen</option>
-            {oldOwner ? (
-              <option value={draft.ownerId} disabled>
-                {membersReady
-                  ? projectOwnerName(draft.ownerId, members)
-                  : "Zuständigkeit nicht verfügbar"}
-              </option>
-            ) : null}
-            {owners.map((owner) => (
-              <option key={owner.id} value={owner.id}>
-                {projectOwnerName(owner.id, members)}
-              </option>
-            ))}
-          </Select>
+          <div className="min-w-0">
+            <Select
+              label="Kategorie"
+              className="min-w-0"
+              value={draft.categoryId}
+              onChange={(e) => setDraft((d) => ({ ...d, categoryId: e.target.value }))}
+            >
+              <option value="">Ohne Kategorie</option>
+              {oldCategory ? (
+                <option value={draft.categoryId} disabled>
+                  {categoriesReady ? "Entfernte Kategorie" : "Kategorie nicht verfügbar"}
+                </option>
+              ) : null}
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+              <span
+                aria-hidden
+                className="size-2.5 rounded-full"
+                style={{
+                  backgroundColor: roleColorVar(
+                    categories.find(({ id }) => id === draft.categoryId)?.color ??
+                      UNCATEGORIZED_COLOR,
+                  ),
+                }}
+              />
+              {draft.categoryId && !categoriesReady
+                ? "Farbe nicht verfügbar"
+                : draft.categoryId && !oldCategory
+                  ? "Farbe der Kategorie"
+                  : "Ohne Kategorie · Grau"}
+            </p>
+          </div>
+          <Field label="Projektleitung" className="min-w-0">
+            <details className="group border-border bg-surface rounded-md border">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm md:min-h-10">
+                {membersReady && selected.length ? (
+                  <AvatarStack people={selected} size="xs" />
+                ) : null}
+                <span className="min-w-0 flex-1 truncate">
+                  {selected.length
+                    ? selected.map(({ name }) => name).join(", ")
+                    : "Nicht zugewiesen"}
+                </span>
+                <ChevronDown className="size-4 shrink-0 group-open:rotate-180" aria-hidden />
+              </summary>
+              <div className="border-border max-h-52 overflow-y-auto border-t p-1">
+                {!membersReady || !options.length ? (
+                  <p className="text-muted p-2 text-xs">
+                    {membersReady ? "Keine zuweisbaren Mitglieder." : "Mitglieder nicht verfügbar."}
+                  </p>
+                ) : (
+                  options.map(({ id, name, src }) => {
+                    const checked = draft.ownerIds.includes(id);
+                    return (
+                      <label
+                        key={id}
+                        className="hover:bg-surface-2 flex min-h-10 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-sm"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={!checked && selected.length >= MAX_PROJECT_OWNERS}
+                          onChange={() =>
+                            setDraft((d) => ({
+                              ...d,
+                              ownerIds: checked
+                                ? d.ownerIds.filter((value) => value !== id)
+                                : [...d.ownerIds, id],
+                            }))
+                          }
+                        />
+                        <span aria-hidden>
+                          <Avatar name={name} src={src} size="xs" />
+                        </span>
+                        <span className="wrap-anywhere">{name}</span>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+              {selected.length >= MAX_PROJECT_OWNERS ? (
+                <p className="text-muted p-2 text-xs">Maximal {MAX_PROJECT_OWNERS} Personen.</p>
+              ) : null}
+            </details>
+          </Field>
         </div>
 
         {invalidReferences ? (
@@ -233,34 +302,6 @@ export function ProjectForm({
             Die gewählte Zuordnung ist nicht mehr verfügbar. Wähle eine andere Option.
           </p>
         ) : null}
-        <Field label="Farbe">
-          <div className="flex flex-wrap gap-2">
-            {ROLE_COLOR_KEYS.map((key) => {
-              const selected = draft.color === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setDraft((d) => ({ ...d, color: key }))}
-                  aria-pressed={selected}
-                  aria-label={ROLE_COLOR_LABELS[key]}
-                  title={ROLE_COLOR_LABELS[key]}
-                  className="grid size-8 place-items-center rounded-full transition-transform hover:scale-110"
-                  style={{
-                    backgroundColor: roleColorVar(key),
-                    boxShadow: selected
-                      ? `0 0 0 2px var(--vt-surface), 0 0 0 4px ${roleColorVar(key)}`
-                      : undefined,
-                  }}
-                >
-                  {selected ? (
-                    <Check className="size-4 text-white drop-shadow" aria-hidden />
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </Field>
       </form>
     </Dialog>
   );

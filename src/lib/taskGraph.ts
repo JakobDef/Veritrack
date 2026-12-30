@@ -15,6 +15,19 @@ export type TaskInsight = {
   dueSource: Task | null;
 };
 
+/** The personal board and dashboard use the same effective dates and priorities. */
+export function comparePersonalTasks(a: Task, b: Task, insights: ReadonlyMap<string, TaskInsight>) {
+  const aKey = taskKey(a.projectId, a.id);
+  const bKey = taskKey(b.projectId, b.id);
+  const left = insights.get(aKey) ?? a;
+  const right = insights.get(bKey) ?? b;
+  return (
+    (left.dueDate?.getTime() ?? Infinity) - (right.dueDate?.getTime() ?? Infinity) ||
+    rank[right.priority] - rank[left.priority] ||
+    aKey.localeCompare(bKey)
+  );
+}
+
 /** Only unfinished chains pass urgency upstream. Call with one band's live project tasks and standalone tasks. */
 export function taskInsights(tasks: Task[]) {
   const keyOf = (task: Task) => taskKey(task.projectId, task.id);

@@ -1,6 +1,7 @@
 "use client";
 
 import { addDoc, deleteDoc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { UNCATEGORIZED_COLOR } from "@/lib/categoryColors";
 import { projectDoc, projectsCol } from "@/lib/firebase/paths";
 import type { ProjectStatus } from "@/types/models";
 
@@ -8,10 +9,9 @@ export type ProjectInput = {
   name: string;
   description?: string;
   status?: ProjectStatus;
-  color?: string;
   dueDate?: Date | null;
   categoryId?: string | null;
-  ownerId?: string | null;
+  ownerIds?: string[];
 };
 
 export async function createProject(
@@ -23,12 +23,14 @@ export async function createProject(
     name: input.name.trim(),
     description: input.description?.trim() ?? "",
     status: input.status ?? "active",
-    color: input.color ?? "role-1",
+    // Older rules still require a string. Reads derive the live color from the category.
+    color: UNCATEGORIZED_COLOR,
     createdAt: serverTimestamp(),
     createdBy,
     dueDate: input.dueDate ?? null,
     categoryId: input.categoryId ?? null,
-    ownerId: input.ownerId ?? null,
+    ownerIds: input.ownerIds ?? [],
+    ownerId: input.ownerIds?.[0] ?? null,
   });
   return ref.id;
 }
@@ -42,10 +44,12 @@ export async function updateProject(
   if (input.name !== undefined) payload.name = input.name.trim();
   if (input.description !== undefined) payload.description = input.description.trim();
   if (input.status !== undefined) payload.status = input.status;
-  if (input.color !== undefined) payload.color = input.color;
   if (input.dueDate !== undefined) payload.dueDate = input.dueDate;
   if (input.categoryId !== undefined) payload.categoryId = input.categoryId;
-  if (input.ownerId !== undefined) payload.ownerId = input.ownerId;
+  if (input.ownerIds !== undefined) {
+    payload.ownerIds = input.ownerIds;
+    payload.ownerId = input.ownerIds[0] ?? null;
+  }
   if (Object.keys(payload).length === 0) return;
   await updateDoc(projectDoc(bandId, projectId).withConverter(null), payload);
 }

@@ -88,6 +88,11 @@ export async function confirmedDevice(db, bandId, uid, expected, event) {
   ]);
   if (!activeMember(member) || !device || !activeDevice(device, event.kind, event.triggerMs))
     return false;
+  if (
+    member.permissionRole === "viewer" &&
+    (event.kind.startsWith("task_") || event.kind === "project_due")
+  )
+    return false;
   return (
     device.endpoint === expected.endpoint &&
     device.p256dh === expected.p256dh &&
@@ -105,16 +110,20 @@ function taskKey(projectId, id) {
 }
 
 function assigned(task, uid) {
-  return Array.isArray(task.assignedTo) && task.assignedTo.includes(uid);
+  const status = task.responses?.[uid]?.status;
+  return (
+    Array.isArray(task.assignedTo) &&
+    task.assignedTo.includes(uid) &&
+    status !== "declined" &&
+    status !== "closed" &&
+    !task.closedAssigneeIds?.includes?.(uid)
+  );
 }
 
-function response(task, uid) {
-  const status =
-    task.responses?.[uid]?.status ??
-    (task.responses && !task.legacyAssigneeIds?.includes?.(uid) ? "pending" : "accepted");
-  return status === "pending" && (task.status === "done" || task.closedAssigneeIds?.includes?.(uid))
-    ? "closed"
-    : status;
+function leadsProject(project, uid) {
+  return Array.isArray(project?.ownerIds)
+    ? project.ownerIds.includes(uid)
+    : project?.ownerId === uid;
 }
 
 export function pushEvents({ bandId, uid, tasks, projects, notices, leadDays, now }) {
@@ -165,8 +174,6 @@ export function pushEvents({ bandId, uid, tasks, projects, notices, leadDays, no
 
   for (const task of tasks) {
     if (!assigned(task, uid) || task.status === "done") continue;
-    const status = response(task, uid);
-    if (status === "closed" || status === "declined") continue;
     const assignment = task.assignmentNoticeKeys?.[uid];
     const generation = [task.projectId ?? "", task.id, task.createTime];
     const key = [...generation, typeof assignment === "string" ? assignment : "initial"];
@@ -177,11 +184,17 @@ export function pushEvents({ bandId, uid, tasks, projects, notices, leadDays, no
       projectId: task.projectId,
       createTime: task.createTime,
     };
-    if (status === "pending" && typeof assignment === "string") {
-      const updated = dateValue(task.updateTime);
-      add("task_assigned", key, updated, updated + noticeWindow, url, { ...source, assignment });
+    // The Firestore REST API returns server timestamps as ISO strings. Old UUIDs
+    // have no trustworthy assignment date and must not trigger on unrelated edits.
+    const assignedAt = dateValue(assignment);
+    if (Number.isFinite(assignedAt)) {
+      add("task_assigned", key, assignedAt, assignedAt + noticeWindow, url, {
+        ...source,
+        assignment,
+      });
     }
-    if (status !== "pending") deadline("task_due", key, task.dueDate, url, source);
+    // A device may opt into deadline reminders independently of assignment pushes.
+    deadline("task_due", key, task.dueDate, url, source);
 
     const prerequisites = Array.isArray(task.dependencies)
       ? task.dependencies.flatMap((ref) => {
@@ -204,7 +217,7 @@ export function pushEvents({ bandId, uid, tasks, projects, notices, leadDays, no
   }
 
   for (const project of projects) {
-    if (project.ownerId !== uid || project.status === "done") continue;
+    if (!leadsProject(project, uid) || project.status === "done") continue;
     deadline(
       "project_due",
       [project.id, project.createTime],
@@ -234,7 +247,7 @@ export async function confirmedSource(db, bandId, uid, event, now = new Date()) 
   if (source.type === "project") {
     const project = await db.get(...band, "projects", source.id);
     return (
-      project?.ownerId === uid &&
+      leadsProject(project, uid) &&
       project.status !== "done" &&
       project.createTime === source.createTime &&
       dayAt(project.dueDate) === source.day
@@ -250,11 +263,8 @@ export async function confirmedSource(db, bandId, uid, event, now = new Date()) 
     !assigned(task, uid)
   )
     return false;
-  const status = response(task, uid);
-  if (event.kind === "task_assigned")
-    return status === "pending" && task.assignmentNoticeKeys?.[uid] === source.assignment;
-  if (status === "closed" || status === "declined") return false;
-  if (event.kind === "task_due") return status !== "pending" && dayAt(task.dueDate) === source.day;
+  if (event.kind === "task_assigned") return task.assignmentNoticeKeys?.[uid] === source.assignment;
+  if (event.kind === "task_due") return dayAt(task.dueDate) === source.day;
   if (task.updateTime !== source.updateTime) return false;
   const refs = Array.isArray(task.dependencies) ? task.dependencies : [];
   const prerequisites = await Promise.all(

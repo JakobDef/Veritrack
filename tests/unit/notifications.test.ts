@@ -52,11 +52,10 @@ describe("in-app notices", () => {
     expect(inDeadlineWindow("2026-03-30", "2026-03-30", null)).toBe(false);
   });
 
-  it("folds a nearby deadline into an open assignment without another due reminder", () => {
+  it("folds a nearby deadline into a same-day assignment without another due reminder", () => {
     const task = {
       ...base,
-      assignmentNoticeKeys: { sam: "new" },
-      responses: { sam: { status: "pending", reason: "" } },
+      assignmentNoticeKeys: { sam: "2026-03-23T12:00:00Z" },
     } satisfies Task;
     const items = notices([task]);
     expect(items).toHaveLength(1);
@@ -64,7 +63,12 @@ describe("in-app notices", () => {
       kind: "task_assigned",
       detail: expect.stringContaining("Fällig am"),
     });
+    expect(items[0]?.createdAt).toEqual(new Date("2026-03-23T12:00:00Z"));
     expect(notices([task], { userId: "alex" })).toEqual([]);
+    expect(notices([task], { today: "2026-03-24" }).map((item) => item.kind)).toEqual([
+      "task_assigned", "task_due",
+    ]);
+    expect(notices([{ ...task, responses: { sam: { status: "declined", reason: "" } } }])).toEqual([]);
   });
 
   it("renews keys when a task is reassigned or rescheduled and keeps old dates out", () => {
@@ -78,6 +82,13 @@ describe("in-app notices", () => {
     expect(notices([{ ...base, status: "done" }])).toEqual([]);
     expect(notices([{ ...base, projectId: "deleted" }])).toEqual([]);
     expect(notices([{ ...base, assignedTo: [] }])).toEqual([]);
+  });
+
+  it("notifies co-leads and treats an empty list as cleared even with a legacy owner", () => {
+    const projects = [{ ...project, ownerIds: ["alex", "sam"] }];
+    expect(notices([], { projects })[0]?.kind).toBe("project_due");
+    expect(notices([], { projects, userId: "alex" })[0]?.kind).toBe("project_due");
+    expect(notices([], { projects: [{ ...project, ownerIds: [] }] })).toEqual([]);
   });
 
   it("reports deadlines only to the project owner and only while the project is open", () => {

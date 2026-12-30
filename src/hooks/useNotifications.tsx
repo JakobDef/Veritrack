@@ -25,7 +25,7 @@ import { useBand } from "@/providers/BandProvider";
 function useNotificationData() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
-  const { activeBandId } = useBand();
+  const { activeBandId, can } = useBand();
   const today = useBandTaskToday();
   const { tasks, loading: tasksLoading, error: tasksError } = useBandTasks(activeBandId);
   const projects = useProjects(activeBandId);
@@ -48,14 +48,16 @@ function useNotificationData() {
   const items = useMemo<Notice[]>(() => {
     if (!activeBandId || !uid || loading || error) return [];
     const readIds = new Set(receipts.data.map((receipt) => receipt.id));
-    const computed = personalNotices({
-      bandId: activeBandId,
-      userId: uid,
-      projects: projects.projects,
-      tasks,
-      leadDays,
-      today,
-    });
+    const computed = can.editTask
+      ? personalNotices({
+          bandId: activeBandId,
+          userId: uid,
+          projects: projects.projects,
+          tasks,
+          leadDays,
+          today,
+        })
+      : [];
     const recorded: UnreadNotice[] = incoming.data.flatMap<UnreadNotice>((entry) => {
       if (entry.kind === "session_started") {
         return [
@@ -92,6 +94,7 @@ function useNotificationData() {
       .map((item) => ({ ...item, read: readIds.has(item.id) }));
   }, [
     activeBandId,
+    can.editTask,
     error,
     incoming.data,
     leadDays,

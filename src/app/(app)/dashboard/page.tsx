@@ -23,7 +23,7 @@ import { useProjects } from "@/hooks/useProjects";
 import { useTimeEntries } from "@/hooks/useTimeEntries";
 import {
   DashboardTasks,
-  UnassignedTasks,
+  DashboardSidebar,
   useDashboardTasks,
 } from "@/components/dashboard/DashboardTasks";
 import { deleteEntry, startTimer } from "@/lib/data/timeEntries";
@@ -313,7 +313,7 @@ function DashboardContent() {
               <TeamActivity />
             </CardBody>
           </Card>
-          <UnassignedTasks dashboard={dashboard} />
+          <DashboardSidebar dashboard={dashboard} />
         </div>
       </div>
 

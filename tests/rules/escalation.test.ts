@@ -294,6 +294,54 @@ describe("a session mate cannot keep writing after the copy is closed", () => {
 });
 
 describe("shared project management", () => {
+  it("validates category colors and rechecks membership after a successful change", async () => {
+    const db = as(env, MEMBER);
+    const category = doc(db, "bands", BAND_ID, "categories", "studio");
+    await assertFails(setDoc(category, { name: "Studio", color: "red" }));
+    await assertSucceeds(setDoc(category, { name: "Studio", color: "role-1" }));
+    await assertSucceeds(updateDoc(category, { color: "role-8" }));
+    await assertFails(updateDoc(category, { color: "role-9" }));
+    await assertFails(updateDoc(category, { color: null }));
+    await assertSucceeds(updateDoc(memberRef(as(env, ADMIN), MEMBER), { permissionRole: "viewer" }));
+    await assertFails(updateDoc(category, { color: "role-2" }));
+    expect((await getDoc(category)).data()?.color).toBe("role-8");
+  });
+
+  it("checks all co-leads and prevents re-adding a demoted lead", async () => {
+    const db = as(env, ADMIN);
+    const project = doc(db, "bands", BAND_ID, "projects", PROJECT_ID_1);
+    const pair = { ownerId: ADMIN, ownerIds: [ADMIN, MEMBER] };
+    await assertFails(updateDoc(project, { ...pair, ownerIds: [ADMIN, ADMIN] }));
+    await assertFails(updateDoc(project, { ...pair, ownerIds: [ADMIN, VIEWER] }));
+    await assertFails(updateDoc(project, { ...pair, ownerIds: [ADMIN, "unknown"] }));
+    await assertSucceeds(updateDoc(project, pair));
+    await assertFails(updateDoc(project, { ownerId: MEMBER }));
+    await assertSucceeds(updateDoc(memberRef(db, MEMBER), { permissionRole: "viewer" }));
+    await assertFails(updateDoc(doc(as(env, MEMBER), "bands", BAND_ID, "projects", PROJECT_ID_1), {
+      name: "Changed",
+    }));
+    await assertSucceeds(updateDoc(project, { name: "Rename with stale lead" }));
+    await assertSucceeds(updateDoc(project, { ownerIds: [ADMIN] }));
+    await assertFails(updateDoc(project, pair));
+    await assertSucceeds(updateDoc(project, { ownerId: null, ownerIds: [] }));
+  });
+
+  it("permits seven new leads and a category in one create", async () => {
+    const db = as(env, MEMBER);
+    const ids = Array.from({ length: 8 }, (_, i) => "lead-" + i);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const setup = ctx.firestore() as unknown as typeof db;
+      for (const id of ids) await setDoc(memberRef(setup, id), rejoinPayload("member"));
+    });
+    await assertSucceeds(setDoc(doc(db, "bands", BAND_ID, "categories", "music"), { name: "Music" }));
+    const project = doc(db, "bands", BAND_ID, "projects", "song");
+    await assertSucceeds(setDoc(project, {
+      name: "Song", description: "", color: "role-1", status: "active",
+      createdAt: new Date(), createdBy: MEMBER, ownerId: ids[0], ownerIds: ids.slice(0, 7), categoryId: "music",
+    }));
+    await assertFails(updateDoc(project, { ownerIds: ids }));
+  });
+
   it("keeps authorship and responsibility separate from permissions after demotion", async () => {
     const db = as(env, MEMBER);
     const category = doc(db, "bands", BAND_ID, "categories", "music");
@@ -343,55 +391,80 @@ describe("shared project management", () => {
   });
 });
 
-describe("personal task responses", () => {
+describe("direct task assignments", () => {
   const ref = (uid: string) => doc(as(env, uid), "bands", BAND_ID, "tasks", "personal");
   const task = {
     title: "Aufgabe", description: "", status: "todo", priority: "medium",
-    assignedTo: [MEMBER], responses: {}, bandId: BAND_ID, projectId: null,
+    assignedTo: [MEMBER], bandId: BAND_ID, projectId: null,
     dependencies: [], dueDate: null, createdAt: new Date(), createdBy: ADMIN,
   };
   const accepted = { status: "accepted", reason: "" };
+  const declined = { status: "declined", reason: "Keine Zeit" };
 
-  it("prevents forging consent on creation or by removing and re-adding a recipient", async () => {
+  it("blocks personal responses even after removal and reassignment", async () => {
     await assertFails(setDoc(ref(ADMIN), { ...task, responses: { [MEMBER]: accepted } }));
-    await assertSucceeds(setDoc(ref(ADMIN), task));
-    await assertFails(updateDoc(ref(ADMIN), { responses: { [MEMBER]: accepted } }));
-    await assertSucceeds(updateDoc(ref(MEMBER), { responses: { [MEMBER]: accepted } }));
-    await assertFails(updateDoc(ref(ADMIN), { responses: { [MEMBER]: { status: "declined", reason: "fake" } } }));
-    await assertSucceeds(updateDoc(ref(ADMIN), { assignedTo: [], responses: {} }));
+    await assertSucceeds(setDoc(ref(ADMIN), { ...task, assignmentNoticeKeys: { [MEMBER]: serverTimestamp() } }));
+    await assertFails(updateDoc(ref(MEMBER), { responses: { [MEMBER]: accepted } }));
+    await assertFails(updateDoc(ref(ADMIN), { responses: { [MEMBER]: declined } }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { assignedTo: [], assignmentNoticeKeys: {} }));
     await assertFails(updateDoc(ref(ADMIN), { assignedTo: [MEMBER], responses: { [MEMBER]: accepted } }));
-    await assertSucceeds(updateDoc(ref(ADMIN), { assignedTo: [MEMBER], responses: {} }));
-    await assertSucceeds(updateDoc(ref(MEMBER), { responses: { [MEMBER]: { status: "declined", reason: "Keine Zeit" } } }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { assignedTo: [MEMBER], assignmentNoticeKeys: { [MEMBER]: serverTimestamp() } }));
+    await assertFails(updateDoc(ref(MEMBER), { responses: { [MEMBER]: declined } }));
   });
 
-  it("retains old implicit consent only for continuously assigned legacy recipients", async () => {
+  it("requires server assignment times on creation, additions and recipient changes", async () => {
+    const target = ref(ADMIN);
+    const forged = new Date("2099-01-01T00:00:00Z");
+    await assertFails(setDoc(target, { ...task, assignmentNoticeKeys: { [MEMBER]: forged } }));
+    await assertFails(setDoc(target, { ...task, assignmentNoticeKeys: { [MEMBER]: forged.toISOString() } }));
+    await assertSucceeds(setDoc(target, { ...task, assignmentNoticeKeys: { [MEMBER]: serverTimestamp() } }));
+    const first = (await getDoc(target)).data()!.assignmentNoticeKeys;
+    await assertFails(updateDoc(target, {
+      assignedTo: [MEMBER, "mate", "other"],
+      assignmentNoticeKeys: { ...first, mate: serverTimestamp(), other: forged },
+    }));
+    await assertSucceeds(updateDoc(target, {
+      assignedTo: [MEMBER, "mate", "other"],
+      assignmentNoticeKeys: { ...first, mate: serverTimestamp(), other: serverTimestamp() },
+    }));
+    await assertFails(updateDoc(target, {
+      assignedTo: ["next"], assignmentNoticeKeys: { next: first[MEMBER] },
+    }));
+    await assertSucceeds(updateDoc(target, {
+      assignedTo: ["next"], assignmentNoticeKeys: { next: serverTimestamp() },
+    }));
+    await assertFails(updateDoc(target, { assignmentNoticeKeys: { next: serverTimestamp() } }));
+  });
+
+  it("allows assignments to old tasks without manufacturing legacy responses or self-notices", async () => {
     const legacy = doc(as(env, ADMIN), "bands", BAND_ID, "projects", PROJECT_ID_1, "tasks", TASK_ID_1);
     await assertFails(updateDoc(legacy, {
       assignedTo: [MEMBER, ADMIN], responses: {}, legacyAssigneeIds: [MEMBER, ADMIN],
     }));
-    await assertSucceeds(updateDoc(legacy, {
-      assignedTo: [MEMBER, ADMIN], responses: { [ADMIN]: accepted }, legacyAssigneeIds: [MEMBER],
-    }));
-    await assertSucceeds(updateDoc(legacy, {
-      assignedTo: [ADMIN], legacyAssigneeIds: [],
-    }));
     await assertFails(updateDoc(legacy, {
-      assignedTo: [MEMBER, ADMIN], legacyAssigneeIds: [MEMBER],
+      assignedTo: [MEMBER, ADMIN], assignmentNoticeKeys: { [ADMIN]: serverTimestamp() },
     }));
+    await assertSucceeds(updateDoc(legacy, { assignedTo: [MEMBER, ADMIN] }));
+    await assertFails(updateDoc(legacy, { responses: { [ADMIN]: accepted } }));
   });
 
-  it("closes a newly assigned recipient on an already completed task", async () => {
-    await assertSucceeds(setDoc(ref(ADMIN), { ...task, assignedTo: [], status: "done" }));
-    await assertSucceeds(updateDoc(ref(ADMIN), { assignedTo: [MEMBER], closedAssigneeIds: [MEMBER] }));
-    await assertSucceeds(updateDoc(ref(ADMIN), { status: "todo" }));
-    await assertFails(updateDoc(ref(MEMBER), { responses: { [MEMBER]: accepted } }));
+  it("keeps historical exclusions until removal and supports explicit reassignment", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "bands", BAND_ID, "tasks", "personal"), {
+        ...task, assignedTo: [ADMIN, MEMBER], responses: { [MEMBER]: declined }, closedAssigneeIds: [ADMIN],
+      });
+    });
+    await assertSucceeds(updateDoc(ref(ADMIN), { title: "Aktualisiert" }));
+    await assertFails(updateDoc(ref(ADMIN), { responses: {} }));
+    await assertFails(updateDoc(ref(MEMBER), { closedAssigneeIds: [] }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { assignedTo: [], closedAssigneeIds: [], responses: {} }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { assignedTo: [MEMBER], assignmentNoticeKeys: { [MEMBER]: serverTimestamp() } }));
   });
 
-  it("prevents answering a closed assignment after reopening the task", async () => {
-    await assertSucceeds(setDoc(ref(ADMIN), task));
-    await assertFails(updateDoc(ref(ADMIN), { closedAssigneeIds: [MEMBER] }));
-    await assertSucceeds(updateDoc(ref(ADMIN), { status: "done", closedAssigneeIds: [MEMBER] }));
-    await assertFails(updateDoc(ref(ADMIN), { status: "todo", closedAssigneeIds: [] }));
+  it("keeps the assignment active across completion and reopening without a reply", async () => {
+    await assertSucceeds(setDoc(ref(ADMIN), { ...task, responses: {} }));
+    await assertFails(updateDoc(ref(ADMIN), { status: "done", closedAssigneeIds: [MEMBER] }));
+    await assertSucceeds(updateDoc(ref(ADMIN), { status: "done" }));
     await assertSucceeds(updateDoc(ref(ADMIN), { status: "todo" }));
     await assertFails(updateDoc(ref(MEMBER), { responses: { [MEMBER]: accepted } }));
   });
@@ -510,10 +583,10 @@ describe("personal notifications", () => {
     const task = doc(admin, "bands", BAND_ID, "projects", PROJECT_ID_1, "tasks", TASK_ID_1);
     await assertFails(updateDoc(task, { assignmentNoticeKeys: { [MEMBER]: "fake" } }));
     await assertSucceeds(updateDoc(task, {
-      assignedTo: [MEMBER, ADMIN], responses: {}, legacyAssigneeIds: [MEMBER],
-      assignmentNoticeKeys: { [ADMIN]: "new" },
+      assignedTo: [MEMBER, "mate"],
+      assignmentNoticeKeys: { mate: serverTimestamp() },
     }));
-    await assertFails(updateDoc(task, { assignmentNoticeKeys: { [ADMIN]: "replayed" } }));
+    await assertFails(updateDoc(task, { assignmentNoticeKeys: { mate: "replayed" } }));
     await assertFails(updateDoc(task, { status: "done", completedAt: new Date(0) }));
     await assertSucceeds(updateDoc(task, { status: "done", completedAt: serverTimestamp() }));
     await assertFails(updateDoc(task, { completedAt: serverTimestamp() }));

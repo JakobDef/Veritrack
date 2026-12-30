@@ -2,6 +2,7 @@
 date: 2026-12-17
 tags: [tasks, firestore, transactions, dependencies, security-rules]
 severity: medium
+superseded-by: 2026-12-30-direct-assignments-and-project-leads.md
 applies-to: [firestore.rules, src/lib/data/tasks.ts, tests/rules/escalation.test.ts]
 ---
 

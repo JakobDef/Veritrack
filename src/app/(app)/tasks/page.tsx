@@ -1,5 +1,6 @@
 "use client";
 
+import { isTaskAssignee } from "@/lib/taskAssignments";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
@@ -48,7 +49,7 @@ function TasksView() {
   for (const task of tasks) {
     const deleted = task.projectId !== null && !byId.has(task.projectId);
     hasDeleted ||= deleted;
-    if (mine && (!user || !task.assignedTo.includes(user.uid))) continue;
+    if (mine && (!can.editTask || !user || !isTaskAssignee(task, user.uid))) continue;
     const project = deleted ? DELETED : (task.projectId ?? UNASSIGNED);
     if (projectFilter !== ALL ? project !== projectFilter : deleted) continue;
     byStatus[task.status].push(task);
@@ -79,7 +80,7 @@ function TasksView() {
         {can.editTask ? (
           <Button onClick={() => create("todo")}>
             <Plus className="size-4" aria-hidden />
-            Aufgabe anfragen
+            Aufgabe erstellen
           </Button>
         ) : null}
       </header>
@@ -117,6 +118,7 @@ function TasksView() {
         <KanbanBoard
           bandId={activeBandId}
           byStatus={byStatus}
+          personal={mine}
           members={members}
           canEdit={can.editTask && projectFilter !== DELETED}
           canTrack={can.trackTime && projectFilter !== DELETED}

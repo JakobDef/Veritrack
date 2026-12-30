@@ -65,6 +65,18 @@ describe("personalDashboard", () => {
   const run = (userId: string, tasks = [post, guitar, edit]) =>
     personalDashboard({ tasks, projects, members, userId, today });
 
+  it("also shows led projects for a second lead", () => {
+    const shared = { ...project("Audio", "Sam"), ownerIds: ["Sam", "Alex"] };
+    const dashboard = personalDashboard({
+      tasks: [],
+      members,
+      projects: [shared],
+      userId: "Alex",
+      today,
+    });
+    expect(dashboard.ledProjects[0]?.project).toEqual(shared);
+  });
+
   it("shows both directions and the effective Friday deadline across two projects", () => {
     const alex = run("Alex");
     expect(alex.due[0]?.insight).toMatchObject({
@@ -118,10 +130,9 @@ describe("personalDashboard", () => {
         member("viewer", { permissionRole: "viewer" }),
       ],
     });
-    expect(result.pending.map(({ task }) => task.id)).toEqual([pending.id]);
+    expect(result.blocked.map(({ task }) => task.id)).toEqual([pending.id]);
     expect(result.upcoming).toEqual([]);
     expect(result.waitingOn[0]?.people).toEqual([]);
-    expect(result.blocked).toEqual([]);
     expect(result.unassigned.map(({ task }) => task.id)).toEqual(["Abgelehnt", unstaffed.id]);
   });
 
@@ -186,10 +197,23 @@ describe("personalDashboard", () => {
     expect(result.unassigned.map(({ task }) => task.id)).toEqual(["Ohne", "Geschlossen"]);
     expect(result.unassigned[0]?.insight.dueDate).toBe(friday);
     expect(
-      [result.due, result.pending, result.upcoming, result.blocked].map((group) =>
+      [result.due, result.upcoming, result.blocked].map((group) =>
         group.map(({ task }) => task.id),
       ),
-    ).toEqual([["Jetzt"], ["Bestätigung"], ["Danach"], ["Blockiert"]]);
+    ).toEqual([["Jetzt"], ["Bestätigung", "Danach"], ["Blockiert"]]);
+  });
+
+  it("moves a sole assignee’s work to unassigned after demotion to viewer", () => {
+    const result = personalDashboard({
+      tasks: [guitar],
+      projects,
+      userId: "Alex",
+      today,
+      members: [member("Alex", { permissionRole: "viewer" })],
+    });
+    expect(result.unassigned.map(({ task }) => task)).toEqual([guitar]);
+    expect(result.upcoming).toEqual([]);
+    expect(result.ledProjects).toEqual([]);
   });
 
   it("keeps stable ordering for equal priorities and dates", () => {

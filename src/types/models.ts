@@ -1,3 +1,5 @@
+import type { RoleColorKey } from "@/lib/roleColors";
+
 /**
  * Firestore data model.
  *
@@ -70,7 +72,7 @@ export type BandMember = {
   viaInviteCode: string | null;
 };
 
-export type Category = { id: string; name: string };
+export type Category = { id: string; name: string; color: RoleColorKey };
 
 export type Project = {
   id: string;
@@ -82,11 +84,14 @@ export type Project = {
   createdBy: string;
   dueDate: Date | null;
   categoryId: string | null;
+  /** First lead for older clients. An explicit ownerIds list always wins. */
   ownerId: string | null;
+  ownerIds?: string[];
 };
 
 export type TaskReference = { projectId: string | null; taskId: string };
 
+/** Historical task metadata. New assignments require no reply. */
 export type TaskResponse = { status: "pending" | "accepted" | "declined" | "closed"; reason: string };
 
 export type Task = {
